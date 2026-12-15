@@ -6,8 +6,8 @@
 
 ## 选择入门方式
 
-- **免安装网页。** [下载 index.html](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)，在浏览器中打开，点「試用範例」。也可在 [GitHub 文件页](docs/try/index.html) 点击 **Download raw file** 保存。点「開啟自己的報告」选择本机 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。浏览器需支持 Web Crypto。网页会在本机核对报告、配置、规则与证据的 SHA-256，仍需人工确认作者和来源。查询 GitHub 和重新判定需使用桌面版或 CLI。
-- **桌面试用。** 桌面首页点「試用範例」，对照两项承诺，展开各自的判定依据。数据来自内置示例，不联网，也不保存为正式记录。
+- **免安装网页。** [下载 index.html](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html)，在浏览器中打开，点「試用範例」。点「開啟自己的報告」选择本机 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。浏览器需支持 Web Crypto。网页会在本机核对报告、配置、规则与证据的 SHA-256，仍需人工确认作者和来源。查询 GitHub 和重新判定需使用桌面版或 CLI。
+- **桌面试用。** [下载 Mac 版](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，按[安装说明](#安装-mac-桌面版)打开应用。点「試用範例」，展开两项承诺的判定依据。示例无需联网，也不会写入历史记录。
 - **只有仓库。** 输入仓库首页链接，点「開始檢查」，或使用 `node src/cli.js --quick owner/name`。默认查看过去 30 天的活动。合并和自动化流程可能来自不同提交，时间范围按流程创建时间筛选。
 - **有申请书。** 点「匯入申請書」，或者从首页输入 GitHub Issue 或 Discussion 链接。先核对草稿，确认实际交付仓库，再查询 GitHub。
 
@@ -25,11 +25,11 @@ node src/cli.js --follow-up docs/examples/proposal-report.json
 
 只向团队列出已确认提案中必需且有明确缺件的项目，例如同一次合并的测试、成功的工作流或正式版本链接。收集不完整时先检查权限和来源。尚未确定的条件由评审人核对。转发前请检查仓库、期别、承诺原文和期限，避免泄露内部信息。
 
-## 安装 Mac 预览版
+## 安装 Mac 桌面版
 
-1. 登录 GitHub，进入 [master 的 CI 记录](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush)，选择最近一次成功的推送。在 **Artifacts** 下载 **GCC-Milestone-Agent-macOS-arm64**。保留期为 30 天。
-2. 解压后进入该文件夹，运行 `shasum -a 256 -c SHA256SUMS`，确认两个文件均为 `OK`。
-3. 打开 DMG，将应用拖到 Applications。需要 Apple Silicon 和 macOS 12 或更新版本。预览版使用临时签名，未经 Apple 公证。本机 Gatekeeper 评估拒绝了该应用，请保留系统安全设置。压缩包内的 `index.html` 可独立打开。
+1. [下载 Mac 版 v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，无需登录 GitHub。适用于运行 macOS 12 或更高版本的 Apple Silicon Mac。应用已使用 Developer ID 签名，并通过 Apple 公证。
+2. 如需校验，在下载目录运行 `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg`，与 [SHA256SUMS](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS) 中对应的 DMG 校验值比对。
+3. 打开 DMG，将 **GCC Milestone Agent** 拖到「应用程序」，再从那里启动。点「試用範例」即可离线体验。
 
 ## 离线查看验收过程
 

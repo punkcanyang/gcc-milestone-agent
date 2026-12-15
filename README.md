@@ -2,13 +2,13 @@
 
 Check what a grant team delivered on GitHub. Match each promise to code, tests, CI and releases, then copy a request for the missing evidence.
 
-**[Download the offline demo](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)** · [Get the Mac app](#desktop-app) · [Run the CLI](#try-it-offline)
+**[Download for Mac](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** · [Try the offline demo](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html) · [Run the CLI](#try-it-offline)
 
 [中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-kj.md)
 
 ## Try a review without installing anything
 
-1. Save [index.html](docs/try/index.html) using **Download raw file** on GitHub. Open it in a browser with JavaScript enabled. No account, server or API key is needed.
+1. [Download index.html](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html) and open it in a browser with JavaScript enabled. No account, server or API key is needed.
 2. Select **試用範例**. Expand **查看證據與判定依據** to see why the PDF export passed and full-text search needs evidence.
 3. Edit the message, then select **複製補件清單** to copy it or **下載文字檔** to save it. You decide what to send.
 
@@ -247,15 +247,20 @@ Set credentials through the environment. Use `GITHUB_TOKEN` or `GH_TOKEN` for au
 
 ## Desktop app
 
-**Apple Silicon Mac preview, macOS 12 or later.** Sign in to GitHub, open the [latest successful master push](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush), then download **GCC-Milestone-Agent-macOS-arm64** under **Artifacts**. Builds are retained for 30 days.
+**[Download Desktop v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** for Apple Silicon Macs running macOS 12 or later. The app is signed with Developer ID and notarized by Apple. No GitHub sign-in is required.
 
-Unzip the archive. In its folder, run `shasum -a 256 -c SHA256SUMS`. Both files should report `OK`. Open the DMG and drag the app to Applications. This preview is ad hoc signed and has no Apple notarization. Gatekeeper rejected the local preview during assessment. Keep system security settings enabled. The included `index.html` works independently.
+1. Open the DMG, drag **GCC Milestone Agent** to **Applications**, then launch it from there.
+2. Select **試用範例** to explore the offline sample, or paste a GitHub repository URL and select **開始檢查**.
+
+To verify the download, run `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg` in the download folder. Compare the result with the DMG entry in [SHA256SUMS](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS). The [release page](https://github.com/punkcanyang/gcc-milestone-agent/releases/tag/desktop-v0.1.0) also lists the offline viewer separately.
 
 The React and Tauri app shares the CLI engine. Project YAML defines collection settings. The project database manages phase IDs, titles, dependencies and profile selections. Settings controls report storage. GitHub credentials use the OS credential store.
 
 Open a v3 report and select **離線重播並另存**. History labels the copy. The dashboard matches exact phase IDs and counts only live reports. Use the CLI to test alternate rules.
 
-Build on macOS with official Node.js 22 or newer, Rust stable and the matching target architecture. The bundle includes Node, providers and Chromium for PDF export. The app uses the `trash` command for report and profile deletion.
+### Build from source
+
+Use an Apple Silicon Mac with official Node.js 22 or newer and Rust stable. The bundle includes Node, providers and Chromium for PDF export. The app uses the `trash` command for report and profile deletion.
 
 ```sh
 npm ci
@@ -264,7 +269,22 @@ npx playwright install chromium --only-shell
 npm run package:mac
 ```
 
-The command builds and mounts the DMG, tests the bundled engine and writes the image, HTML and checksums to `artifacts/`.
+This builds a local preview, mounts the image and tests the bundled engine. Local and CI previews skip notarization.
+
+<details>
+<summary>Maintainers · Sign and notarize a release</summary>
+
+Set `GCC_SIGN_IDENTITY` to the SHA-1 fingerprint of a valid Developer ID Application identity in Keychain. Set `GCC_NOTARY_PROFILE` to the name of your saved notarytool profile. After building the app, run these commands, replacing `signed-XXXXXX` with the directory name printed by the first command.
+
+```sh
+node scripts/package-macos.mjs --developer-id
+node scripts/notarize-macos.mjs submit signed-XXXXXX
+node scripts/notarize-macos.mjs finish signed-XXXXXX
+```
+
+If Apple is still processing the submission, repeat only `finish` later. Publish the DMG, `index.html` and `SHA256SUMS` from `artifacts/signed-XXXXXX/notarized/` after verification succeeds.
+
+</details>
 
 ## Development
 

@@ -2,11 +2,11 @@
 
 导入申请书，逐项核对代码、测试、CI 和正式版本，生成带证据链接的报告。最终审批由评审人完成。
 
-[详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
+**[下载 Mac 版](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** · [详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
 
 ## 不安装，先试一次验收
 
-1. [下载离线网页](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)，用浏览器打开 `index.html`。如果看到了源代码，请在 [GitHub 文件页](docs/try/index.html) 选择 **Download raw file**。
+1. [下载离线网页](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html)，用浏览器打开 `index.html`。无需登录 GitHub。
 2. 点「試用範例」，展开「查看證據與判定依據」。PDF 导出已有证据，全文搜索还缺对应的合并 PR 和文件位置。
 3. 修改右侧草稿，点「複製補件清單」或「下載文字檔」。核对后自行发送。
 
@@ -16,7 +16,7 @@
 
 ## 在桌面版开始
 
-使用 macOS 12 或更新版本的 Apple Silicon Mac 用户可从 [GitHub Actions](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush) 最近成功的 master 推送下载 **GCC-Milestone-Agent-macOS-arm64**，需要登录。解压后按[安装说明](README.zh-CN.full.md#安装-mac-预览版)核对校验值。预览版未经 Apple 公证，本机 Gatekeeper 评估拒绝了该应用。
+[下载 Mac 版 v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，适用于运行 macOS 12 或更高版本的 Apple Silicon Mac。打开 DMG，将应用拖到「应用程序」，再从那里启动。应用已通过 Apple 公证。[查看安装和校验步骤](README.zh-CN.full.md#安装-mac-桌面版)。
 
 | 你手上有 | 第一步 |
 | --- | --- |
