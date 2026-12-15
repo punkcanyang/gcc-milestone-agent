@@ -1,45 +1,64 @@
-# GCC Milestone Agent
+# ![GCC Milestone Agent](assets/readme/hero.svg)
 
-Check what a grant team delivered on GitHub. Match each promise to code, tests, CI and releases, then copy a request for the missing evidence.
+**Check grant milestones against GitHub.** Find the code, tests and releases behind each promise. Ask for missing evidence.
 
-**[Download for Mac](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** · [Try the offline demo](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html) · [Run the CLI](#try-it-offline)
+**[Mac DMG (Apple Silicon)][mac]** · **[Offline demo][demo]**<br>
+[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Install](#desktop-app) · [CLI](#try-it-offline) · [Reference](#cli-reference)
 
-[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-kj.md)
+## Did the team deliver both features?
+
+Pull request #7 passed CI. Only one of the two features in the [sample proposal](docs/examples/proposal.md) meets the [review criteria](docs/examples/proposal-plan.json).
+
+| Promise | Sample evidence |
+| --- | --- |
+| **PDF export** | **Met.** PR #7 adds `exportPdf` and a test. CI passed on the merge commit included in `v1.0.0`. |
+| **Full-text search** | **Missing evidence.** No change to `src/search.ts`. Ask for the PR and file path. |
+
+[Example report](docs/examples/proposal-report.md) · [Archived evidence](docs/examples/proposal-report.json)
 
 ## Try a review without installing anything
 
-1. [Download index.html](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html) and open it in a browser with JavaScript enabled. No account, server or API key is needed.
-2. Select **試用範例**. Expand **查看證據與判定依據** to see why the PDF export passed and full-text search needs evidence.
-3. Edit the message, then select **複製補件清單** to copy it or **下載文字檔** to save it. You decide what to send.
+1. [Download index.html][demo] and open it in a browser with JavaScript enabled. No account, server or API key is needed.
+2. Select **試用範例** (try the sample). Expand **查看證據與判定依據** to inspect the evidence behind each result.
+3. Edit the request for the missing search feature. Choose **複製補件清單** to copy it or **下載文字檔** to save it. You decide what to send.
 
-![Offline viewer showing one matched promise and a draft asking for the missing search PR](assets/readme/offline.png)
+![Offline viewer with one verified feature and a draft asking for the missing search PR](assets/readme/offline.png)
 
-Use **開啟自己的報告** for a local v3 proposal or GCC activity report up to 8 MiB. The viewer checks SHA-256 hashes on your device. This detects inconsistent data, but cannot authenticate the author. Switching files clears edits. For new GitHub checks or offline re-evaluation, use the app or CLI.
+**Already have a report?** Select **開啟自己的報告** to load a local v3 proposal or GCC activity report up to 8 MiB. The viewer checks SHA-256 hashes on your device. They detect inconsistent data but cannot authenticate the author. Save your edits before switching files.
 
-## Start with what you have
+## Desktop app
 
-| Starting point | In the [desktop app](#desktop-app) | What you learn |
-| --- | --- | --- |
-| Just exploring | **試用範例** → **查看這兩項的證據** | See why one of two promises passed. No account, network access or saved history. |
-| GitHub repository | Paste the URL and choose **開始檢查** | Check merges and successful workflows created in the last 30 days. |
-| Grant application | **匯入申請書** → **自動尋找證據** | Review proposed code, test and release evidence for each commitment. |
+**[Download v0.1.0 for Apple Silicon][mac]** · macOS 12 or later · [Release notes][release] · [SHA-256][sums]
+
+The app is signed with Developer ID and notarized by Apple. No GitHub sign-in is required to download it. Open the DMG, drag **GCC Milestone Agent** to **Applications**, then launch it from there.
+
+### Start with what you have
+
+- **Just exploring** — Choose **試用範例** → **查看這兩項的證據**. The sample runs offline and stays out of your history.
+- **A GitHub repository** — Paste its URL and select **開始檢查** for a 30-day activity summary.
+- **A grant application** — Select **匯入申請書**, confirm the repository and dates, then choose **自動尋找證據**. Review each suggested match before accepting it.
+
+<details>
+<summary><strong>See the desktop start screen</strong></summary>
 
 ![Desktop start screen with an offline walkthrough, proposal import and a GitHub URL field](assets/readme/quick-start.png)
 
-### Did the team deliver both features?
+</details>
 
-A [sample proposal](docs/examples/proposal.md) promises PDF export and full-text search. A reviewer [defines the checks](docs/examples/proposal-plan.json). The simulated repository has a merged PR and green CI.
+<details>
+<summary><strong>Verify the download, manage reports and replay a review</strong></summary>
 
-| Promise | Evidence in PR #7 | Result |
-| --- | --- | --- |
-| Export PDF | `exportPdf`, a matching test, CI on the merge SHA and release `v1.0.0` | `met` |
-| Search reports | No change to `src/search.ts` | `not_met` |
+In your download folder, run `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg`. Compare the result with the DMG entry in [SHA256SUMS][sums].
 
-**One of two promises matched.** The [report](docs/examples/proposal-report.md) returns `partially_met`. Reviewers still decide whether the implementation meets the grant terms.
+The React and Tauri app shares the CLI engine. Project YAML defines collection settings. The project database manages phase IDs, titles, dependencies and profile selections. Settings controls report storage. GitHub credentials use the OS credential store.
+
+Open a v3 report and select **離線重播並另存**. History labels the copy. The dashboard matches exact phase IDs and counts only live reports. Use the CLI to test alternate rules.
+
+</details>
 
 ## Try it offline
 
-From a checkout with Node.js 18 or newer, install the dependencies. CI uses Node 22.
+From a checkout with Node.js 18 or newer, install dependencies once. CI uses Node 22. You can then replay the sample without a network connection or credentials.
 
 ```sh
 npm ci
@@ -47,7 +66,7 @@ node src/cli.js --replay docs/examples/proposal-report.json \
   --out review.md --json-out review.json --html-out review.html
 ```
 
-Open `review.html` to inspect the citations and gaps. The sample uses synthetic GitHub data, so its links illustrate the format. Replay needs no credentials. Give each replay fresh paths or omit output flags for automatic Markdown and JSON names.
+Open `review.html`. The [sample report](docs/examples/proposal-report.md) shows `partially_met` because one of two commitments matched. The links use simulated data. Give each replay fresh output paths or omit the flags for automatic Markdown and JSON names.
 
 ### Ask the team for evidence
 
@@ -55,21 +74,31 @@ Open `review.html` to inspect the citations and gaps. The sample uses synthetic 
 node src/cli.js --follow-up docs/examples/proposal-report.json
 ```
 
-The example asks for the merged PR and location of the search feature. It skips PDF export. The command verifies the archived JSON and writes only the team draft to stdout. Reviewer reminders go to stderr. Empty stdout means there is nothing ready to share when the command succeeds.
+The command checks the archive and prints a request for the search PR and file path. It leaves out PDF export because the evidence is already there.
 
-Only required proposal items with a known evidence gap enter the draft. Incomplete collection, ambiguous results and missing criteria go to the reviewer. Check the repository, phase, title and dates before sharing. Nothing is sent automatically. Desktop and web edits stay on screen. New proposal reports include the draft in Markdown, HTML and JSON (`followUp`). Activity checks cannot produce a proposal request.
+<details>
+<summary><strong>What goes into the request?</strong></summary>
+
+Only required proposal items with a known evidence gap enter the draft. The command writes the team message to stdout and reviewer reminders to stderr. On success, empty stdout means there is nothing ready to share. Incomplete collection, ambiguous results and missing criteria go to the reviewer.
+
+Check the repository, phase, title and dates before sharing. Nothing is sent automatically. Desktop and web edits stay on screen. New proposal reports include the draft in Markdown, HTML and JSON (`followUp`). Activity checks cannot produce a proposal request.
+
+</details>
 
 ## Check recent activity
-
-Replace `owner/name` with a real repository. A GitHub repository URL also works.
 
 ```sh
 node src/cli.js --quick https://github.com/owner/name
 ```
 
-This runs the built-in GCC profile over a rolling 30-day window and writes three reports under `reports/`. A merge and a successful workflow can come from **different commits**. Workflow creation time determines inclusion. For verification against actual promises, use the proposal flow below.
+Replace `owner/name` with a real repository. The GCC profile checks the last 30 days and writes three reports under `reports/`. A merge and successful workflow can come from **different commits**. Workflow creation time determines inclusion.
 
 ## Review a proposal
+
+Use the proposal workflow to check specific promises. Confirm the plan before collecting evidence, then inspect the cited lines and tests yourself. Reviewers make the final decision.
+
+<details>
+<summary><strong>Import a proposal, find evidence and confirm a plan</strong></summary>
 
 **1. Import.** In the desktop app, choose **提案驗收**. For the CLI, start with a text file, Markdown, a PDF with selectable text, a GitHub Issue or Discussion URL, or `-` for stdin. Discussions require a GitHub token.
 
@@ -121,7 +150,14 @@ The command checks GitHub again. A changed or missing selected SHA requires a ne
 
 </details>
 
-## Verify a repository
+</details>
+
+## CLI reference
+
+<details>
+<summary><strong>Check a date range and interpret CI exit codes</strong></summary>
+
+### Verify a repository
 
 For a repository-wide activity check, use the GCC profile. In the [profile example](docs/examples/gcc-report.md), both required checks pass, eight prompts remain for review and the reference score is 21/100. Replace `owner/name` and the dates for a live check.
 
@@ -158,7 +194,12 @@ GitHub collection reads up to ten pages per endpoint. Repeated records, inconsis
 
 The reference score combines activity (60%), rule pass rate (40%) and provider bonuses (up to 20 points), capped at 100. Optional prompts count toward the displayed rule pass rate.
 
-## Write your own rules
+</details>
+
+<details>
+<summary><strong>Write custom rules and replay archived evidence</strong></summary>
+
+### Write your own rules
 
 Save a file such as `release.yaml`. Rules are required by default. Set `required: false` for review prompts.
 
@@ -186,7 +227,12 @@ node src/cli.js --replay docs/examples/gcc-report.json \
 - Replay verifies SHA-256 hashes, then evaluates the recorded evidence. It makes no provider or model requests and ignores local configuration. Changing rules cannot recover missing evidence. Hashes detect changes but cannot authenticate the author.
 - The output records `replayOf`. Replay leaves snapshots, official phase decisions and dashboard statistics unchanged. Older reports remain readable. Offline replay requires a v3 bundle.
 
-## Phases and batches
+</details>
+
+<details>
+<summary><strong>Configure phases, dependencies and batch reports</strong></summary>
+
+### Phases and batches
 
 Use `.gcc-milestone.yaml` or pass `--config <path>`. Explicit CLI flags take precedence over phase settings, then project settings. YAML uses camelCase keys such as `rulesFile`, `reportsDir` and `dependencyPolicy`.
 
@@ -223,7 +269,12 @@ projects:
     milestone: Second delivery
 ```
 
-## Providers and credentials
+</details>
+
+<details>
+<summary><strong>Choose providers, credentials and optional AI settings</strong></summary>
+
+### Providers and credentials
 
 Pass a comma-separated list with `--providers`. Run `node src/cli.js --help` for all options.
 
@@ -245,18 +296,12 @@ Set credentials through the environment. Use `GITHUB_TOKEN` or `GH_TOKEN` for au
 
 `OPENAI_API_KEY` enables optional Twitter image analysis and `--semantic-mode llm` for text rules. These features may send evidence to an external model and incur charges. Use `--llm-model` to select a model. Missing credentials, model errors and the 30-rule limit produce `llm_incomplete`. Text suggestions require human review. For YAML rules, structured-only sets make no semantic model calls.
 
-## Desktop app
+</details>
 
-**[Download Desktop v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** for Apple Silicon Macs running macOS 12 or later. The app is signed with Developer ID and notarized by Apple. No GitHub sign-in is required.
+## Development
 
-1. Open the DMG, drag **GCC Milestone Agent** to **Applications**, then launch it from there.
-2. Select **試用範例** to explore the offline sample, or paste a GitHub repository URL and select **開始檢查**.
-
-To verify the download, run `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg` in the download folder. Compare the result with the DMG entry in [SHA256SUMS](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS). The [release page](https://github.com/punkcanyang/gcc-milestone-agent/releases/tag/desktop-v0.1.0) also lists the offline viewer separately.
-
-The React and Tauri app shares the CLI engine. Project YAML defines collection settings. The project database manages phase IDs, titles, dependencies and profile selections. Settings controls report storage. GitHub credentials use the OS credential store.
-
-Open a v3 report and select **離線重播並另存**. History labels the copy. The dashboard matches exact phase IDs and counts only live reports. Use the CLI to test alternate rules.
+<details>
+<summary><strong>Build, sign and notarize the Mac app</strong></summary>
 
 ### Build from source
 
@@ -286,7 +331,10 @@ If Apple is still processing the submission, repeat only `finish` later. Publish
 
 </details>
 
-## Development
+</details>
+
+<details>
+<summary><strong>Run the test suite and check the CLI package</strong></summary>
 
 ```sh
 npm run web:build
@@ -297,10 +345,19 @@ npm test --prefix frontend
 cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
 ```
 
-The CLI package excludes the desktop app. See [guided review tests](docs/reviews/2026-12-15-fghi.md), [proposal tests and review](docs/reviews/2026-12-15-de.md) and [earlier verification fixes](docs/reviews/2026-12-15-verification.md).
+</details>
+
+The CLI package excludes the desktop app.
+
+[Offline viewer and packaging tests](docs/reviews/2026-12-15-kj.md) · [Guided review tests](docs/reviews/2026-12-15-fghi.md) · [Proposal tests](docs/reviews/2026-12-15-de.md) · [Verification fixes](docs/reviews/2026-12-15-verification.md)
 
 ## Sponsor and license
 
 Sponsored by [GCC](https://www.gccofficial.org/) (Global Chinese Community of Universal Digital Commons), a Chinese-speaking public goods funding community supporting open source, privacy, security and decentralized governance. Follow [@GCCofCommons](https://x.com/GCCofCommons).
 
 [MIT License](LICENSE)
+
+[mac]: https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg
+[demo]: https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html
+[release]: https://github.com/punkcanyang/gcc-milestone-agent/releases/tag/desktop-v0.1.0
+[sums]: https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS

@@ -1,14 +1,26 @@
-# GCC Milestone Agent 快速上手
+# ![GCC Milestone Agent 快速上手](assets/readme/hero.svg)
 
-导入申请书，逐项核对代码、测试、CI 和正式版本，生成带证据链接的报告。最终审批由评审人完成。
+**申请书里的两项承诺，团队都交付了吗？** 对照 GitHub 上的代码、测试、CI 和发布记录，找到每一项的证据，再把缺少的材料整理成一份可编辑的清单。
 
-**[下载 Mac 版](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)** · [详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
+**[下载 Mac 版（Apple Silicon）][mac]** · **[离线网页][demo]**<br>
+[命令行](#用命令行离线体验) · [安装说明](#在桌面版开始) · [详细指南](README.zh-CN.full.md) · [English](README.md)
+
+## 先看一份验收结果
+
+这份[模拟申请书](docs/examples/proposal.md)承诺了两项功能。虽然 PR #7 的 CI 通过了，但只有一项符合[验收条件](docs/examples/proposal-plan.json)。
+
+| 承诺 | 查到了什么 |
+| --- | --- |
+| **导出 PDF** | **符合条件。** PR #7 包含实现和测试，同一提交的 CI 通过，正式版 `v1.0.0` 也包含这次合并。 |
+| **全文搜索** | **需要补件。** 合并记录中没有 `src/search.ts`。请团队提供对应的 PR 链接和文件位置。 |
+
+[查看完整报告](docs/examples/proposal-report.md) · [查看封存证据](docs/examples/proposal-report.json)
 
 ## 不安装，先试一次验收
 
-1. [下载离线网页](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html)，用浏览器打开 `index.html`。无需登录 GitHub。
-2. 点「試用範例」，展开「查看證據與判定依據」。PDF 导出已有证据，全文搜索还缺对应的合并 PR 和文件位置。
-3. 修改右侧草稿，点「複製補件清單」或「下載文字檔」。核对后自行发送。
+1. [下载离线网页][demo]，用浏览器打开 `index.html`。无需登录 GitHub。
+2. 点「試用範例」，展开「查看證據與判定依據」，核对每项承诺的证据。
+3. 编辑给团队的补件清单，点「複製補件清單」或「下載文字檔」。工具不会自动发送。
 
 ![离线验收与补件草稿](assets/readme/offline.png)
 
@@ -16,7 +28,9 @@
 
 ## 在桌面版开始
 
-[下载 Mac 版 v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，适用于运行 macOS 12 或更高版本的 Apple Silicon Mac。打开 DMG，将应用拖到「应用程序」，再从那里启动。应用已通过 Apple 公证。[查看安装和校验步骤](README.zh-CN.full.md#安装-mac-桌面版)。
+**[下载 v0.1.0][mac]** · Apple Silicon · macOS 12 或更高版本 · [安装与校验](README.zh-CN.full.md#安装-mac-桌面版)
+
+应用已通过 Apple 公证。打开 DMG，将应用拖到「应用程序」，再从那里启动。
 
 | 你手上有 | 第一步 |
 | --- | --- |
@@ -24,7 +38,12 @@
 | GitHub 仓库 | 粘贴仓库首页链接，点「開始檢查」，查看最近 30 天的合并和自动化流程。 |
 | 申请书 | 点「匯入申請書」。核对原文、仓库和期限后，点「自動尋找證據」。 |
 
-![新手首页](assets/readme/quick-start.png)
+<details>
+<summary><strong>查看桌面版首页</strong></summary>
+
+![桌面版首页提供试用范例、导入申请书和输入 GitHub 仓库链接三个入口](assets/readme/quick-start.png)
+
+</details>
 
 在建议中查看具体改动，只勾选与承诺相符的项目。确认后点「開始驗收」。报告会说明哪些条件符合、缺少什么证据，以及接下来要核对什么。高级设置和多期管理仍可从侧栏打开。
 
@@ -38,7 +57,7 @@ node src/cli.js --replay docs/examples/proposal-report.json \
   --out review.md --json-out review.json --html-out review.html
 ```
 
-打开 `review.html`。[模拟申请书](docs/examples/proposal.md)承诺导出 PDF 和全文搜索。PR #7 有 PDF 实现、测试、同一提交的 CI 和正式版本。找不到搜索功能的交付文件，因此只通过一项，总结果为 `partially_met`。再次重放请换新文件名。
+打开 `review.html`，可以看到上面的两项承诺和 `partially_met` 结论。再次重放请换新文件名。
 
 要单独取出给团队的补件文字，可运行 `node src/cli.js --follow-up docs/examples/proposal-report.json`。读取失败或证据不明确时，先由评审人查证。详见[补件说明](README.zh-CN.full.md#生成补件清单)。
 
@@ -73,4 +92,7 @@ node src/cli.js --repo owner/name --milestone "十月交付" \
 
 **自动化流程要同时检查退出码和 JSON 的 `status`。** 退出码 0 包含未达标的结果。退出码 1 表示执行失败，2 表示证据不足或无法确认。只有 `met` 表示必要技术条件全部通过。
 
-报告可能含有原文和截图，分享前请检查内容。若要调整验收标准，可参考[结构化规则示例](templates/rules.verified.example.yaml)。
+报告可能含有原文和截图，分享前请检查内容。最终审批由评审人决定。若要调整验收标准，可参考[结构化规则示例](templates/rules.verified.example.yaml)。
+
+[mac]: https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg
+[demo]: https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html

@@ -1,17 +1,30 @@
 # GCC Milestone Agent 使用指南
 
+[快速上手](README.zh-CN.quick.md) · [English](README.md) · [提案示例](docs/examples/proposal-report.md) · [活动示例](docs/examples/gcc-report.md)
+
 用同一套规则检查项目交付，保存证据，并在评审时离线重放。命令行和桌面应用共用验收逻辑。最终审批和资金分配由评审人决定。
 
-[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [离线网页、安装包和补件测试](docs/reviews/2026-12-15-kj.md) · [新手流程与测试](docs/reviews/2026-12-15-fghi.md) · [提案验收记录](docs/reviews/2026-12-15-de.md)
+| 任务 | 相关章节 |
+| --- | --- |
+| 入门 | [试用](#选择入门方式) · [安装 Mac 版](#安装-mac-桌面版) |
+| 验收 | [核对申请书](#按申请书逐项验收) · [查仓库](#运行实际检查) |
+| 报告 | [判读](#判读结果) · [补件](#生成补件清单) · [离线重放](#离线查看验收过程) |
+| 配置 | [规则](#自定义规则和重放) · [分期与批量](#分期与批量检查) · [来源](#数据来源和桌面应用) |
 
 ## 选择入门方式
 
-- **免安装网页。** [下载 index.html](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html)，在浏览器中打开，点「試用範例」。点「開啟自己的報告」选择本机 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。浏览器需支持 Web Crypto。网页会在本机核对报告、配置、规则与证据的 SHA-256，仍需人工确认作者和来源。查询 GitHub 和重新判定需使用桌面版或 CLI。
-- **桌面试用。** [下载 Mac 版](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，按[安装说明](#安装-mac-桌面版)打开应用。点「試用範例」，展开两项承诺的判定依据。示例无需联网，也不会写入历史记录。
-- **只有仓库。** 输入仓库首页链接，点「開始檢查」，或使用 `node src/cli.js --quick owner/name`。默认查看过去 30 天的活动。合并和自动化流程可能来自不同提交，时间范围按流程创建时间筛选。
-- **有申请书。** 点「匯入申請書」，或者从首页输入 GitHub Issue 或 Discussion 链接。先核对草稿，确认实际交付仓库，再查询 GitHub。
+- **试用范例** — [下载离线网页](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/index.html)，在浏览器中打开，点「試用範例」。也可在 [Mac 版](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)首页试用。示例无需联网，也不会写入历史记录。
+- **已有报告** — 点「開啟自己的報告」，选择本机 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。浏览器需支持 Web Crypto。网页会在本机核对报告、配置、规则与证据的 SHA-256，仍需人工确认作者和来源。查询 GitHub 和重新判定需使用桌面版或 CLI。
+- **只有仓库** — 输入仓库首页链接，点「開始檢查」，或使用 `node src/cli.js --quick owner/name`。默认查看过去 30 天的活动。合并和自动化流程可能来自不同提交，时间范围按流程创建时间筛选。
+- **有申请书** — 点「匯入申請書」，或者从首页输入 GitHub Issue 或 Discussion 链接。先核对草稿，确认实际交付仓库，再查询 GitHub。
 
 新手流程生成的报告在桌面、Markdown、HTML 和 JSON 的 `plainReview` 字段提供繁体中文摘要。摘要会分别显示符合条件、部分符合、未符合条件和待确认的数量。整体待确认时，已查明的活动仍保留原判定。选择「查看證據與判定依據」核对详情。
+
+## 安装 Mac 桌面版
+
+1. [下载 Mac 版 v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，无需登录 GitHub。适用于运行 macOS 12 或更高版本的 Apple Silicon Mac。应用已使用 Developer ID 签名，并通过 Apple 公证。
+2. 如需校验，在下载目录运行 `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg`，与 [SHA256SUMS](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS) 中对应的 DMG 校验值比对。
+3. 打开 DMG，将 **GCC Milestone Agent** 拖到「应用程序」，再从那里启动。点「試用範例」即可离线体验。
 
 ## 生成补件清单
 
@@ -24,12 +37,6 @@ node src/cli.js --follow-up docs/examples/proposal-report.json
 这条命令单独使用，先检查封存报告的完整性。标准输出只包含给团队的文字，评审提醒写入标准错误。命令成功但标准输出为空，表示目前没有可转发的补件。新提案报告的 JSON 保存 `followUp.requests`、`followUp.reviewer` 和 `followUp.text`，Markdown 和 HTML 分开显示两个对象的内容。
 
 只向团队列出已确认提案中必需且有明确缺件的项目，例如同一次合并的测试、成功的工作流或正式版本链接。收集不完整时先检查权限和来源。尚未确定的条件由评审人核对。转发前请检查仓库、期别、承诺原文和期限，避免泄露内部信息。
-
-## 安装 Mac 桌面版
-
-1. [下载 Mac 版 v0.1.0](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/GCC-Milestone-Agent-macOS-arm64.dmg)，无需登录 GitHub。适用于运行 macOS 12 或更高版本的 Apple Silicon Mac。应用已使用 Developer ID 签名，并通过 Apple 公证。
-2. 如需校验，在下载目录运行 `shasum -a 256 GCC-Milestone-Agent-macOS-arm64.dmg`，与 [SHA256SUMS](https://github.com/punkcanyang/gcc-milestone-agent/releases/download/desktop-v0.1.0/SHA256SUMS) 中对应的 DMG 校验值比对。
-3. 打开 DMG，将 **GCC Milestone Agent** 拖到「应用程序」，再从那里启动。点「試用範例」即可离线体验。
 
 ## 离线查看验收过程
 
@@ -169,4 +176,8 @@ projects:
 
 完整的[数据来源与凭证列表](README.md#providers-and-credentials)包含 GitHub、npm、合约、网页及社区来源。运行 `node src/cli.js --help` 查看参数。浏览器来源需安装 Chromium。启用模型分析可能将证据发送给外部服务并产生费用。关键词匹配及模型建议仅供人工审查。
 
-桌面版在设置中指定报告目录。打开 v3 报告，选择「離線重播並另存」。历史页会标记重放副本，仪表板只统计正式运行，并按完整期别 ID 匹配。参见[桌面构建说明](README.md#desktop-app)。
+桌面版在设置中指定报告目录。打开 v3 报告，选择「離線重播並另存」。历史页会标记重放副本，仪表板只统计正式运行，并按完整期别 ID 匹配。参见[桌面构建说明](README.md#build-from-source)。
+
+## 测试记录
+
+[离线网页、安装包和补件测试](docs/reviews/2026-12-15-kj.md) · [新手流程与测试](docs/reviews/2026-12-15-fghi.md) · [提案验收记录](docs/reviews/2026-12-15-de.md)

@@ -12,6 +12,7 @@
     "docs/try/index.html",
     "profiles",
     "templates",
+    "assets/readme/hero.svg",
     "assets/readme/quick-start.png",
     "assets/readme/offline.png",
     "docs/examples/gcc-report.json",
