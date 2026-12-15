@@ -75,7 +75,30 @@ try {
   await button('查看這兩項的證據').click();
   await page.getByText(/未找到指定檔案/).waitFor();
   await page.getByText('查看證據與判定依據').first().click();
+  await page.locator('#team-draft').waitFor();
   await snapshot('demo');
+  const draft = page.getByLabel('團隊補件清單（草稿）');
+  assert.match(await draft.inputValue(), /D2/);
+  assert.doesNotMatch(await draft.inputValue(), /D1/);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async text => { window.copied = text; } }
+  }));
+  await draft.fill('已核對補件項目');
+  await button('複製補件清單').click();
+  assert.equal(await page.evaluate(() => window.copied), '已核對補件項目');
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve; });
+  });
+  await button('複製補件清單').click();
+  await draft.fill('較新的草稿');
+  await page.evaluate(() => window.finishCopy());
+  await page.waitForFunction(() => new Promise(resolve => requestAnimationFrame(() => resolve(true))));
+  assert.equal(await page.getByText(/已複製/).count(), 0);
+  await button('還原草稿').click();
+  assert.match(await draft.inputValue(), /D2/);
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('blocked'); }; });
+  await button('複製補件清單').click();
+  await page.getByText(/無法存取剪貼簿/).waitFor();
   assert.equal(requests.length, 0);
   await page.getByText('使用自己的申請書').click();
   const importDraft = button('建立驗收草稿');
@@ -163,6 +186,14 @@ try {
   assert.equal(accepted.releaseTag, 'v1.0.0');
   assert.equal(accepted.expectedSha, 'a'.repeat(40));
   assert.equal(reports[2].status, 'met');
+  await page.getByText('目前沒有可交給團隊的補件項目。').waitFor();
+  assert.equal(await draft.count(), 0);
+  const altered = JSON.parse(await fs.readFile(reports[2].json_path, 'utf8'));
+  altered.repo = 'changed/repo';
+  await fs.writeFile(reports[2].json_path, JSON.stringify(altered));
+  await page.reload();
+  await page.getByText(/無法驗證報告完整性/).waitFor();
+  assert.equal(await draft.count(), 0);
   // 快查期間切去離線範例，回應抵達時不能把使用者拉回報告頁。
   await page.goto('http://localhost/');
   let resume;

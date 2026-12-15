@@ -9,6 +9,8 @@
  *   3. 處理單期模式下的輸出路徑解析與依賴期校驗
  *   4. 調用並執行 runMilestoneCheck，並在 finally 清理 Playwright 瀏覽器實例
  */
+import { buildFollowUp } from './follow-up.js';
+import { verifyReport } from './evidence-bundle.js';
 import { discoverPlan } from './discovery.js';
 import { quickOptions } from './quick-start.js';
 import { replayReport } from './milestone-check.js';
@@ -28,6 +30,7 @@ const program = new Command();
 program
   .name('milestone-agent')
   .description('Milestone proof collector for GCC grant workflows')
+  .option('--follow-up <report.json>', 'Print a team request from a verified proposal report offline')
   .option('--quick <repo>', 'Check the last 30 days of repository activity using a GitHub URL or owner/name')
   .option('--discover <plan>', 'Suggest matching GitHub evidence for a draft without running verification')
   .option('--config <path>', 'Config file path (default: .gcc-milestone.yaml)')
@@ -62,6 +65,17 @@ program
   .option('--batch <path>', 'Optional batch config file path')
   .action(async (options) => {
     try {
+      if (options.followUp != null) {
+        if (Object.keys(options).length !== 1) throw new Error('Use --follow-up alone');
+        const report = JSON.parse(await fs.readFile(options.followUp, 'utf8'));
+        verifyReport(report);
+        const draft = buildFollowUp(report);
+        if (!draft) throw new Error('請提供提案驗收報告。倉庫活動無法判斷功能補件。');
+        for (const note of draft.reviewer) console.error('評審先查證 · ' + note);
+        if (draft.text) console.log(draft.text);
+        else console.error('目前沒有可交給團隊的補件項目。');
+        return;
+      }
       if (options.quick != null || options.discover != null) {
         const allowed = options.quick != null ? ['quick', 'reportsDir'] : ['discover', 'planPhase', 'since', 'until'];
         if (Object.keys(options).some(k => !allowed.includes(k))) throw new Error('Conflicting quick or discovery options');

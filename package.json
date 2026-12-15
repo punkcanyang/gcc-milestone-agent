@@ -9,9 +9,11 @@
   },
   "files": [
     "src",
+    "docs/try/index.html",
     "profiles",
     "templates",
     "assets/readme/quick-start.png",
+    "assets/readme/offline.png",
     "docs/examples/gcc-report.json",
     "docs/examples/gcc-report.md",
     "docs/examples/proposal.md",
@@ -35,6 +37,9 @@
     "demo": "node src/cli.js --repo gcc-foundation/gcc-openclaw-grants --milestone \"submission template, issue discussion, open source workflow\" --since 2026-03-01 --out ./demo-report.md --json-out ./demo-report.json",
     "demo:gcc": "node src/cli.js --repo gcc-foundation/gcc-openclaw-grants --milestone \"GCC allocation verification\" --profile gcc-allocation --since 2026-03-01 --out ./demo-gcc-report.md --json-out ./demo-gcc-report.json",
     "demo:html": "node src/cli.js --repo gcc-foundation/gcc-openclaw-grants --milestone \"GCC allocation verification\" --profile gcc-allocation --since 2026-03-01 --out ./demo-gcc-report.md --json-out ./demo-gcc-report.json --html-out ./demo-gcc-report.html",
+    "web:build": "node scripts/build-web.mjs",
+    "test:web": "node scripts/try-web-smoke.mjs",
+    "package:mac": "npm run web:build && npm run tauri --prefix frontend -- build --bundles app && node scripts/package-macos.mjs",
     "test:desktop-smoke": "node scripts/stage-b-package-smoke.mjs"
   },
   "dependencies": {

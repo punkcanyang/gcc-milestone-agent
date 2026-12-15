@@ -2,15 +2,34 @@
 
 用同一套规则检查项目交付，保存证据，并在评审时离线重放。命令行和桌面应用共用验收逻辑。最终审批和资金分配由评审人决定。
 
-[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [新手流程与测试](docs/reviews/2026-12-15-fghi.md) · [提案验收记录](docs/reviews/2026-12-15-de.md)
+[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [离线网页、安装包和补件测试](docs/reviews/2026-12-15-kj.md) · [新手流程与测试](docs/reviews/2026-12-15-fghi.md) · [提案验收记录](docs/reviews/2026-12-15-de.md)
 
 ## 选择入门方式
 
-- **试用。** 桌面首页点「試用範例」，对照两项承诺，展开各自的判定依据。数据来自内置示例，不联网，也不保存为正式记录。
+- **免安装网页。** [下载 index.html](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)，在浏览器中打开，点「試用範例」。也可在 [GitHub 文件页](docs/try/index.html) 点击 **Download raw file** 保存。点「開啟自己的報告」选择本机 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。浏览器需支持 Web Crypto。网页会在本机核对报告、配置、规则与证据的 SHA-256，仍需人工确认作者和来源。查询 GitHub 和重新判定需使用桌面版或 CLI。
+- **桌面试用。** 桌面首页点「試用範例」，对照两项承诺，展开各自的判定依据。数据来自内置示例，不联网，也不保存为正式记录。
 - **只有仓库。** 输入仓库首页链接，点「開始檢查」，或使用 `node src/cli.js --quick owner/name`。默认查看过去 30 天的活动。合并和自动化流程可能来自不同提交，时间范围按流程创建时间筛选。
 - **有申请书。** 点「匯入申請書」，或者从首页输入 GitHub Issue 或 Discussion 链接。先核对草稿，确认实际交付仓库，再查询 GitHub。
 
 新手流程生成的报告在桌面、Markdown、HTML 和 JSON 的 `plainReview` 字段提供繁体中文摘要。摘要会分别显示符合条件、部分符合、未符合条件和待确认的数量。整体待确认时，已查明的活动仍保留原判定。选择「查看證據與判定依據」核对详情。
+
+## 生成补件清单
+
+网页和桌面版都可编辑、还原、复制草稿。网页另可下载文本文件。编辑只在当前页面有效，切换报告前请保存。报告 HTML 可直接复制原始草稿。工具不会代为发送。
+
+```sh
+node src/cli.js --follow-up docs/examples/proposal-report.json
+```
+
+这条命令单独使用，先检查封存报告的完整性。标准输出只包含给团队的文字，评审提醒写入标准错误。命令成功但标准输出为空，表示目前没有可转发的补件。新提案报告的 JSON 保存 `followUp.requests`、`followUp.reviewer` 和 `followUp.text`，Markdown 和 HTML 分开显示两个对象的内容。
+
+只向团队列出已确认提案中必需且有明确缺件的项目，例如同一次合并的测试、成功的工作流或正式版本链接。收集不完整时先检查权限和来源。尚未确定的条件由评审人核对。转发前请检查仓库、期别、承诺原文和期限，避免泄露内部信息。
+
+## 安装 Mac 预览版
+
+1. 登录 GitHub，进入 [master 的 CI 记录](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush)，选择最近一次成功的推送。在 **Artifacts** 下载 **GCC-Milestone-Agent-macOS-arm64**。保留期为 30 天。
+2. 解压后进入该文件夹，运行 `shasum -a 256 -c SHA256SUMS`，确认两个文件均为 `OK`。
+3. 打开 DMG，将应用拖到 Applications。需要 Apple Silicon 和 macOS 12 或更新版本。预览版使用临时签名，未经 Apple 公证。本机 Gatekeeper 评估拒绝了该应用，请保留系统安全设置。压缩包内的 `index.html` 可独立打开。
 
 ## 离线查看验收过程
 

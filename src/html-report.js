@@ -343,6 +343,12 @@ export function renderHtmlReport(payload) {
     <p>${esc(payload.plainReview.note)}</p>
     ${payload.plainReview.rows.map(r => `<p><b>${esc(r.label)} · ${esc(r.title)}</b><br>${esc(r.next)}</p>`).join('')}
   </div>` : ''}
+  ${payload.followUp?.reviewer.length ? sectionTitle('評審先查證') +
+    payload.followUp.reviewer.map(line => `<p>${esc(line)}</p>`).join('') : ''}
+  ${payload.followUp?.text ? sectionTitle('團隊補件清單（草稿）') + `<div class="card">
+    <pre id="draft" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(payload.followUp.text)}</pre>
+    <div class="print-hidden"><button id="copyDraft">複製補件清單</button> <span id="copyResult" role="status"></span></div>
+  </div>` : ''}
   ${renderPhaseInfo(payload)}
   ${renderTimeline(payload)}
   ${renderComparison(payload)}
@@ -423,6 +429,15 @@ export function renderHtmlReport(payload) {
   <div class="card"><h3>Releases</h3>${listLinks(payload.evidenceLinks?.releases || [])}</div>
   ${renderAttachments(payload)}
   <script>
+    document.getElementById('copyDraft')?.addEventListener('click', async () => {
+      const result = document.getElementById('copyResult');
+      try {
+        await navigator.clipboard.writeText(document.getElementById('draft').textContent);
+        result.textContent = '已複製，送出前請先核對。';
+      } catch {
+        result.textContent = '無法存取剪貼簿，請手動選取上方文字。';
+      }
+    });
     function applyRuleFilters() {
       const verdict = document.getElementById('ruleVerdictFilter')?.value || 'all';
       const source = document.getElementById('ruleSourceFilter')?.value || 'all';

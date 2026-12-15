@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GCC Milestone Agent · 離線驗收</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7ef;color:#123b31;font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+main,header{width:min(100% - 36px,1030px);margin:auto}
+header,.actions,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{padding:25px 0;justify-content:space-between}
+strong{letter-spacing:.02em}
+small,#status,#notice{font-size:14px}
+.hero{background:#103e34;color:#fffef3;padding:clamp(22px,5vw,48px);border-radius:24px}
+h1,h2,h3,p{margin:0 0 .65em}
+h1{font-size:clamp(28px,5vw,43px);letter-spacing:-.03em;line-height:1.25}
+h2{font-size:22px}
+h3{font-size:17px}
+.hero small{color:#c3decc}
+button,textarea{font:inherit;color:inherit}
+button{font-weight:650;border:1px solid #99ac9c;border-radius:10px;background:none;padding:10px 17px;cursor:pointer}
+button:hover,summary:hover{text-decoration:underline}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:#d7f887;color:#143c31;border-color:transparent}
+.actions{margin:18px 0 10px}
+#status{margin:14px 0;min-height:1.5em}
+#status.error{color:#922512}
+.grid{display:grid;gap:18px;grid-template-columns:1fr 1fr;align-items:start}
+article{background:white;padding:clamp(18px,3vw,30px);border:1px solid #d7dfd4;border-radius:18px;min-width:0}
+section{border-top:1px solid #dce3da;padding:18px 0 0;margin-top:18px}
+.row{margin-bottom:12px}
+.badge{background:#fff0cf;color:#804300;padding:4px 9px;border-radius:6px;font-size:14px;font-weight:700}
+.met{background:#daf2de;color:#1b5b40}
+summary{cursor:pointer;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f3;border-radius:10px;padding:12px;width:100%}
+pre{font-size:14px}
+textarea{resize:vertical;border:1px solid #abb9af;display:block;margin-top:12px}
+#copy{background:#124437;color:white}
+footer{font-size:14px;color:#4d695e;padding:24px 0 40px}
+[hidden]{display:none!important}
+@media(max-width:760px){.grid{grid-template-columns:100%}header{gap:4px;padding:16px 0}.actions{gap:8px}button{padding:10px 13px}}
+</style>
+</head>
+<body>
+<header><strong>GCC Milestone Agent</strong><small>離線版　·　檔案只在這台裝置處理</small></header>
+<main>
+<div class="hero">
+  <h1>兩項承諾，都有交付證據嗎？</h1>
+  <p>一份模擬提案承諾了 PDF 匯出與全文搜尋。看完證據，再決定要向團隊索取什麼。</p>
+  <div class="actions">
+    <button id="demo" class="primary">試用範例</button>
+    <button id="open">開啟自己的報告</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="clear" hidden>清除畫面</button>
+  </div>
+  <small>支援提案驗收及 GCC 活動快查的 v3 JSON 報告，最大 8 MiB。切換報告會清除編輯內容。</small>
+</div>
+<noscript>請在瀏覽器中啟用 JavaScript 並重新開啟本機檔案。</noscript>
+<p role="status" id="status"></p>
+<div class="grid" id="report" hidden>
+  <article id="summary"></article>
+  <article id="follow">
+    <div id="reviewer"></div>
+    <h2><label for="draft">團隊補件清單</label></h2>
+    <p id="hint"></p>
+    <div id="editor">
+      <textarea id="draft" rows="10" autocomplete="off" spellcheck="false"></textarea>
+      <div class="actions">
+        <button id="copy">複製補件清單</button>
+        <button id="download">下載文字檔</button>
+        <button id="reset">還原草稿</button>
+      </div>
+      <p role="status" id="notice"></p>
+    </div>
+  </article>
+</div>
+<footer>此頁只閱讀封存的報告。若要查詢 GitHub、驗收新提案或重跑判定，請使用桌面版或 CLI。</footer>
+</main>
+<script type="module">
+const sample = JSON.parse("{\"schemaVersion\":3,\"decisionVersion\":\"required-structured-v2\",\"collection\":{\"status\":\"complete\",\"providers\":{\"github-api\":\"complete\",\"github-actions\":\"complete\"},\"missingSources\":[]},\"reviewStatus\":\"not_reviewed\",\"generatedAt\":\"2026-12-15T03:16:05.743Z\",\"repo\":\"qa/demo\",\"milestone\":\"Demo · Simulated grant · M1\",\"phase\":null,\"dependencyWarnings\":[],\"timeline\":[],\"profile\":null,\"providers\":[\"github-api\",\"github-actions\"],\"since\":\"2026-10-01T00:00:00.000Z\",\"status\":\"partially_met\",\"score\":33,\"activityScore\":9,\"baseScore\":25,\"providerBonus\":8,\"providerBonusBreakdown\":{\"ci\":8,\"community\":0,\"npm\":0,\"url\":0},\"semanticMode\":\"structured\",\"semanticWarnings\":[],\"rulePassRate\":50,\"requiredStats\":{\"passed\":1,\"total\":2},\"ruleStats\":{\"passed\":1,\"total\":2},\"evidenceCounts\":{\"commits\":0,\"pulls\":1,\"issues\":0,\"releases\":1},\"evidenceLinks\":{\"commits\":[],\"pulls\":[\"https://github.com/qa/demo/pull/7\"],\"issues\":[],\"releases\":[\"https://github.com/qa/demo/releases/tag/v1.0.0\"]},\"rules\":[{\"id\":\"D1\",\"text\":\"Export a report as PDF\",\"required\":true,\"keywords\":[],\"source\":\"github-api\",\"condition\":{\"type\":\"proposal.delivery\",\"id\":\"D1\",\"phase\":\"M1\",\"text\":\"Export a report as PDF\",\"quote\":\"- Export a report as PDF\",\"due\":\"2026-10-31\",\"amount\":\"100 USDC\",\"pr\":\"\",\"path\":\"src/export.ts\",\"marker\":\"exportPdf\",\"testPath\":\"test/export.test.ts\",\"testMarker\":\"exports a PDF\",\"workflow\":\"CI\",\"releaseTag\":\"v1.0.0\"},\"result\":{\"verification\":\"structured\",\"keywordMatched\":false,\"hitCount\":3,\"evidenceIds\":[\"fb5d4e36b1d6d696976cfd93d2727e8f837ec83393410cd30b5df39f1bfe980f\",\"3aedb1d159fff22e0f83f7b1146945aacad082d311f2ad0946ebef7a0a8b11d7\",\"ca437ed20a177d0af19a84230e666024e8cca0df1e2c6ed61192734cef8d9b5e\"],\"consideredEvidenceIds\":[\"fb5d4e36b1d6d696976cfd93d2727e8f837ec83393410cd30b5df39f1bfe980f\",\"3aedb1d159fff22e0f83f7b1146945aacad082d311f2ad0946ebef7a0a8b11d7\",\"ca437ed20a177d0af19a84230e666024e8cca0df1e2c6ed61192734cef8d9b5e\"],\"sampleLinks\":[{\"url\":\"https://github.com/qa/demo/pull/7\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/src/export.ts#L15\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/test/export.test.ts#L15\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/actions/runs/15\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/releases/tag/v1.0.0\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...cccccccccccccccccccccccccccccccccccccccc\",\"matchedKeywords\":[]}],\"explainability\":[{\"url\":\"https://github.com/qa/demo/pull/7\",\"snippet\":\"PR #7 · PDF export\",\"source\":\"github-api\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"snippet\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source\":\"github-api\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/src/export.ts#L15\",\"snippet\":\"src/export.ts:15 · export function exportPdf() { return render(); }\",\"source\":\"github-api\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/test/export.test.ts#L15\",\"snippet\":\"test/export.test.ts:15 · test('exports a PDF', checkPdf);\",\"source\":\"github-api\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/actions/runs/15\",\"snippet\":\"CI: success\",\"source\":\"github-actions\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/releases/tag/v1.0.0\",\"snippet\":\"Published\",\"source\":\"github-api\",\"matchedKeywords\":[]},{\"url\":\"https://github.com/qa/demo/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...cccccccccccccccccccccccccccccccccccccccc\",\"snippet\":\"版本包含此合併提交\",\"source\":\"github-api\",\"matchedKeywords\":[]}],\"delivery\":{\"gaps\":[],\"notes\":[],\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"pr\":7},\"semantic\":{\"verdict\":\"met\",\"method\":\"structured\",\"confidence\":100,\"rationale\":\"同一合併提交符合全部指定條件，功能品質仍需人工審查。\",\"citedUrls\":[\"https://github.com/qa/demo/pull/7\",\"https://github.com/qa/demo/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/src/export.ts#L15\",\"https://github.com/qa/demo/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/test/export.test.ts#L15\",\"https://github.com/qa/demo/actions/runs/15\",\"https://github.com/qa/demo/releases/tag/v1.0.0\",\"https://github.com/qa/demo/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...cccccccccccccccccccccccccccccccccccccccc\"],\"keywordCoverage\":0,\"semanticCoverage\":0,\"sourceDiversity\":2},\"passed\":true,\"matched\":true}},{\"id\":\"D2\",\"text\":\"Search the full text of reports\",\"required\":true,\"keywords\":[],\"source\":\"github-api\",\"condition\":{\"type\":\"proposal.delivery\",\"id\":\"D2\",\"phase\":\"M1\",\"text\":\"Search the full text of reports\",\"quote\":\"- Search the full text of reports\",\"due\":\"2026-10-31\",\"amount\":\"100 USDC\",\"pr\":\"\",\"path\":\"src/search.ts\",\"marker\":\"fullTextSearch\",\"testPath\":\"test/search.test.ts\",\"testMarker\":\"searches full text\",\"workflow\":\"CI\",\"releaseTag\":\"\"},\"result\":{\"verification\":\"structured\",\"keywordMatched\":false,\"hitCount\":0,\"evidenceIds\":[],\"consideredEvidenceIds\":[\"fb5d4e36b1d6d696976cfd93d2727e8f837ec83393410cd30b5df39f1bfe980f\"],\"sampleLinks\":[],\"explainability\":[],\"delivery\":{\"gaps\":[\"合併紀錄中找不到指定路徑：src/search.ts\"],\"notes\":[]},\"semantic\":{\"verdict\":\"not_met\",\"method\":\"structured\",\"confidence\":100,\"rationale\":\"合併紀錄中找不到指定路徑：src/search.ts\",\"citedUrls\":[],\"keywordCoverage\":0,\"semanticCoverage\":0,\"sourceDiversity\":0},\"passed\":false,\"matched\":false}}],\"providerErrors\":[],\"providerMeta\":{\"github-api\":{\"pageSizeDefault\":100,\"pageSizeReleases\":30,\"maxPages\":10,\"pagination\":{\"commits\":{\"pages\":1,\"maxPages\":10,\"fetched\":0,\"truncated\":false},\"pulls\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false},\"issues\":{\"pages\":1,\"maxPages\":10,\"fetched\":0,\"truncated\":false},\"releases\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false}},\"attachmentIds\":[]},\"github-actions\":{\"totalRuns\":1,\"successCount\":1,\"failureCount\":0,\"successRate\":100,\"pagination\":{\"runs\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false,\"total\":1}},\"attachmentIds\":[]}},\"communityHealth\":{},\"runId\":\"ac08f311-f8a6-4e6c-b567-ee181b5a0294\",\"until\":null,\"replayOf\":null,\"attachments\":[],\"attachmentWarnings\":[],\"scoringVersion\":\"activity60-rules40-bonus20-v1\",\"config\":{\"deliveryPlan\":{\"version\":1,\"project\":\"Demo · Simulated grant\",\"repo\":\"qa/demo\",\"source\":{\"kind\":\"text\",\"ref\":\"proposal.md\",\"sha256\":\"9b4d89d4c1ce613159c7d5f398da13aa9e8bd870bd3845a544d805d4a4c7df8e\"},\"phase\":\"M1\",\"extraction\":\"heuristic\",\"commitments\":[{\"id\":\"D1\",\"phase\":\"M1\",\"text\":\"Export a report as PDF\",\"quote\":\"- Export a report as PDF\",\"due\":\"2026-10-31\",\"amount\":\"100 USDC\",\"pr\":\"\",\"path\":\"src/export.ts\",\"marker\":\"exportPdf\",\"testPath\":\"test/export.test.ts\",\"testMarker\":\"exports a PDF\",\"workflow\":\"CI\",\"releaseTag\":\"v1.0.0\"},{\"id\":\"D2\",\"phase\":\"M1\",\"text\":\"Search the full text of reports\",\"quote\":\"- Search the full text of reports\",\"due\":\"2026-10-31\",\"amount\":\"100 USDC\",\"pr\":\"\",\"path\":\"src/search.ts\",\"marker\":\"fullTextSearch\",\"testPath\":\"test/search.test.ts\",\"testMarker\":\"searches full text\",\"workflow\":\"CI\",\"releaseTag\":\"\"}],\"planHash\":\"933f02d66c5aa2686b1bbf34960b53d382d646b13a7f0226c2bf016702279de5\"},\"repo\":\"qa/demo\",\"milestone\":\"Demo · Simulated grant · M1\",\"phase\":null,\"since\":\"2026-10-01T00:00:00.000Z\",\"until\":null,\"profile\":null,\"providers\":[\"github-api\",\"github-actions\"],\"semanticMode\":\"heuristic\",\"llmModel\":null,\"dependencyPolicy\":\"warn\",\"sourceOptionsHash\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"},\"configHash\":\"5cf431b195ed5948d673e2f9aaf7a9db69a1e5dad262067d2460a6babcc93c6f\",\"rulesHash\":\"ed4e1d42c0d9a6110cabb5e6ab75a52e9a6fb031dcb406fccc136a8f3d3609e4\",\"evidenceBundle\":{\"version\":1,\"runId\":\"ac08f311-f8a6-4e6c-b567-ee181b5a0294\",\"startedAt\":\"2026-12-15T03:16:05.717Z\",\"completedAt\":\"2026-12-15T03:16:05.734Z\",\"items\":[{\"id\":\"ecb267bd795a9267682105c35986b0b6a581116587ec2d2df7954193bf3af381\",\"sha256\":\"ecb267bd795a9267682105c35986b0b6a581116587ec2d2df7954193bf3af381\",\"observedAt\":\"2026-12-15T03:16:05.734Z\",\"source\":\"github-api\",\"type\":\"pull\",\"url\":\"https://github.com/qa/demo/pull/7\",\"title\":\"PDF export\",\"body\":\"\",\"eventAt\":\"2026-10-15T10:00:00Z\",\"metadata\":{\"eventAt\":\"2026-10-15T10:00:00Z\",\"updatedAt\":\"2026-10-15T10:05:00Z\",\"mergedAt\":\"2026-10-15T10:00:00Z\",\"number\":7,\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"merged\":true,\"draft\":false,\"state\":\"closed\"}},{\"id\":\"ca437ed20a177d0af19a84230e666024e8cca0df1e2c6ed61192734cef8d9b5e\",\"sha256\":\"ca437ed20a177d0af19a84230e666024e8cca0df1e2c6ed61192734cef8d9b5e\",\"observedAt\":\"2026-12-15T03:16:05.734Z\",\"source\":\"github-api\",\"type\":\"release\",\"url\":\"https://github.com/qa/demo/releases/tag/v1.0.0\",\"title\":\"Published\",\"body\":\"\",\"eventAt\":\"2026-10-16T00:00:00Z\",\"metadata\":{\"eventAt\":\"2026-10-16T00:00:00Z\",\"publishedAt\":\"2026-10-16T00:00:00Z\",\"published\":true,\"flagsKnown\":true,\"draft\":false,\"prerelease\":false,\"tag\":\"v1.0.0\"}},{\"id\":\"3aedb1d159fff22e0f83f7b1146945aacad082d311f2ad0946ebef7a0a8b11d7\",\"sha256\":\"3aedb1d159fff22e0f83f7b1146945aacad082d311f2ad0946ebef7a0a8b11d7\",\"observedAt\":\"2026-12-15T03:16:05.722Z\",\"source\":\"github-actions\",\"type\":\"ci_run\",\"url\":\"https://github.com/qa/demo/actions/runs/15\",\"title\":\"CI: success\",\"body\":\"Workflow \\\"CI\\\" run #undefined — success (undefined)\",\"eventAt\":\"2026-10-15T10:05:00Z\",\"metadata\":{\"eventAt\":\"2026-10-15T10:05:00Z\",\"status\":\"success\",\"workflow\":\"CI\",\"event\":\"push\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"completed\":true,\"createdAt\":\"2026-10-15T10:05:00Z\",\"updatedAt\":\"2026-10-15T10:05:00Z\"}},{\"id\":\"fb5d4e36b1d6d696976cfd93d2727e8f837ec83393410cd30b5df39f1bfe980f\",\"sha256\":\"fb5d4e36b1d6d696976cfd93d2727e8f837ec83393410cd30b5df39f1bfe980f\",\"observedAt\":\"2026-12-15T03:16:05.734Z\",\"source\":\"github-api\",\"type\":\"delivery_diff\",\"url\":\"https://github.com/qa/demo/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"PR #7 · PDF export\",\"body\":\"src/export.ts\\ntest/export.test.ts\\nREADME.md\",\"eventAt\":\"2026-10-15T10:00:00Z\",\"metadata\":{\"eventAt\":\"2026-10-15T10:00:00Z\",\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"number\":7,\"files\":[{\"path\":\"src/export.ts\",\"kind\":\"code\",\"status\":\"modified\",\"additions\":1,\"deletions\":0,\"lines\":[{\"line\":15,\"text\":\"export function exportPdf() { return render(); }\"}],\"patchHash\":\"b45d280aeca6d10a824719f2e66be5893165b0105b2b68d77dfb11d9626d47eb\"},{\"path\":\"test/export.test.ts\",\"kind\":\"test\",\"status\":\"modified\",\"additions\":1,\"deletions\":0,\"lines\":[{\"line\":15,\"text\":\"test('exports a PDF', checkPdf);\"}],\"patchHash\":\"1b2795e868b5ab7d70e43530b671bc9be94cac681f746b259bbbc8b0bf63328d\"},{\"path\":\"README.md\",\"kind\":\"docs\",\"status\":\"modified\",\"additions\":1,\"deletions\":0,\"lines\":[{\"line\":15,\"text\":\"Run make pdf to export the report.\"}],\"patchHash\":\"47f5086a44d36b05b0d030d44f063a84ca7bcbe8dac56bc42c11615238abb541\"}],\"releases\":[{\"tag\":\"v1.0.0\",\"targetSha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"committedAt\":\"2026-10-15T10:05:00Z\",\"included\":true,\"url\":\"https://github.com/qa/demo/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...cccccccccccccccccccccccccccccccccccccccc\"}]}}],\"counts\":{\"github-api\":{\"commits\":0,\"pulls\":1,\"issues\":0,\"releases\":1},\"github-actions\":{\"ci_runs\":1}},\"links\":{\"github-api\":{\"commits\":[],\"pulls\":[\"https://github.com/qa/demo/pull/7\"],\"issues\":[],\"releases\":[\"https://github.com/qa/demo/releases/tag/v1.0.0\"]},\"github-actions\":{\"ci_runs\":[\"https://github.com/qa/demo/actions/runs/15\"]}},\"providerMeta\":{\"github-api\":{\"pageSizeDefault\":100,\"pageSizeReleases\":30,\"maxPages\":10,\"pagination\":{\"commits\":{\"pages\":1,\"maxPages\":10,\"fetched\":0,\"truncated\":false},\"pulls\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false},\"issues\":{\"pages\":1,\"maxPages\":10,\"fetched\":0,\"truncated\":false},\"releases\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false}},\"attachmentIds\":[]},\"github-actions\":{\"totalRuns\":1,\"successCount\":1,\"failureCount\":0,\"successRate\":100,\"pagination\":{\"runs\":{\"pages\":1,\"maxPages\":10,\"fetched\":1,\"truncated\":false,\"total\":1}},\"attachmentIds\":[]}},\"statuses\":{\"github-api\":\"complete\",\"github-actions\":\"complete\"},\"timings\":{\"github-api\":{\"startedAt\":\"2026-12-15T03:16:05.717Z\",\"completedAt\":\"2026-12-15T03:16:05.734Z\"},\"github-actions\":{\"startedAt\":\"2026-12-15T03:16:05.720Z\",\"completedAt\":\"2026-12-15T03:16:05.722Z\"}},\"errors\":[]},\"evidenceHash\":\"a4b764101016887a6a9288a92002d79dfd93396c098c3cbf07ffe0747acfe889\",\"reportHash\":\"740b26cdc2d25d7e8face12098951b1c87c0c7444060eef17a373553baf1918f\"}");
+/** __ai_context__：CLI 與離線網頁共用相同的封存格式與待核對項目。 */
+export const SCHEMA_VERSION = 3;
+export const DECISION_VERSION = 'required-structured-v2';
+export const SCORING_VERSION = 'activity60-rules40-bonus20-v1';
+
+export function canonicalString(value) {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]]))
+      : v);
+}
+
+export function ruleDefinitions(rules) {
+  return rules.map(({ result, ...definition }) => definition);
+}
+
+export function itemContent(item) {
+  const { attachments, ...metadata } = item.metadata || {};
+  return {
+    source: item.source, type: item.type, url: item.url || null,
+    title: item.title || '', body: item.body || '',
+    eventAt: metadata.eventAt || null, metadata
+  };
+}
+
+export function* reportChecks(report) {
+  if (report?.schemaVersion !== SCHEMA_VERSION || report.decisionVersion !== DECISION_VERSION ||
+      report.scoringVersion !== SCORING_VERSION || report.evidenceBundle?.version !== 1) {
+    throw new Error('Unsupported report version. Replay requires a schema v3 evidence bundle.');
+  }
+  const { reportHash, ...content } = report;
+  const { config, rules, evidenceBundle: bundle } = report;
+  if (!config || !Array.isArray(rules) || !Array.isArray(bundle.items) || !report.runId || !bundle.runId) {
+    throw new Error('Report integrity check failed. Missing required fields.');
+  }
+  yield [content, reportHash];
+  yield [config, report.configHash];
+  yield [ruleDefinitions(rules), report.rulesHash];
+  yield [bundle, report.evidenceHash];
+  for (const item of bundle.items) yield [itemContent(item), item.sha256];
+}
+export async function verifyWebReport(report, cancelled = () => false) {
+  const encoder = new TextEncoder();
+  for (const [value, expected] of reportChecks(report)) {
+    if (cancelled()) return false;
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode(canonicalString(value)));
+    const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== expected) return false;
+  }
+  return !cancelled();
+}
+// [For Future AI] 只檢查一致性，無法驗證作者身分或資料真實性。
+
+/** __ai_context__：桌面與 CLI 共用的快速檢查與白話摘要。此模組不得存取網路或磁碟。 */
+export function quickOptions(input, now = new Date()) {
+  const match = /^(?:https:\/\/github\.com\/)?([a-z\d][a-z\d-]{0,38}\/[\w.-]{1,104})\/?$/i.exec(input.trim());
+  const repo = match?.[1].replace(/\.git$/i, '');
+  if (!repo || !/\/[\w.-]{1,100}$/.test(repo) || /\/\.{1,2}$/.test(repo)) {
+    throw new Error('請貼上 GitHub 倉庫首頁網址或 owner/repo。');
+  }
+  return { repo, milestone: '近 30 天的倉庫活動', profile: 'gcc-allocation',
+    since: new Date(now.getTime() - 30 * 86400000).toISOString(), until: now.toISOString() };
+}
+
+const labels = { met: '符合條件', partially_met: '部分符合', not_met: '未符合條件', inconclusive: '待確認' };
+function advice(rule, verdict, activity) {
+  if (activity) {
+    if (verdict === 'inconclusive') return '請檢查資料來源與讀取權限。';
+    if (rule.id === 'GCC-A3') return verdict === 'met' ? '期間內有合併紀錄。' : '期間內未找到合併紀錄。';
+    return verdict === 'met' ? '在期間內建立的自動化流程中，有成功紀錄。' : '在期間內建立的自動化流程中，未找到成功紀錄。';
+  }
+  if (verdict === 'met') return '請開啟證據，人工核對實際功能或文件。';
+  if (!rule.condition?.path) return '尚未指定驗收條件，請核對交付檔案與新增內容。';
+  const gaps = rule.result.delivery?.gaps || [];
+  return gaps.map(gap => {
+    if (gap.startsWith('缺少同一 SHA')) return '請核對同一次交付的自動化流程是否成功。';
+    if (gap.startsWith('缺少包含此 SHA')) return '請核對期限內的正式版本是否包含這次交付。';
+    if (gap.startsWith('同一合併缺少測試')) return '這次交付缺少指定測試，請核對測試檔案。';
+    if (gap.startsWith('無法證實 CI')) return '無法確認自動化流程是否如期完成。';
+    if (gap.startsWith('合併紀錄中找不到')) return '未找到指定檔案，請向團隊確認交付位置。';
+    return gap;
+  }).join(' ') || '請查看下方證據與驗收條件。';
+}
+
+export function plainReview(report) {
+  const activity = !report.config?.deliveryPlan && report.profile === 'gcc-allocation';
+  if (!activity && !report.config?.deliveryPlan) return null;
+  const required = (report.rules || []).filter(r => r.required !== false);
+  // 舊版範本重用過相同編號，須同時核對實際規則類型，避免錯譯。
+  if (activity && (required.length !== 2 ||
+      !required.some(r => r.id === 'GCC-A3' && r.condition?.type === 'pull.merged') ||
+      !required.some(r => r.id === 'GCC-A6' && r.condition?.type === 'ci.success'))) return null;
+  const incomplete = report.collection?.status !== 'complete';
+  const rows = required.map(rule => {
+    const result = rule.result?.semantic?.verdict;
+    const verdict = Object.hasOwn(labels, result) ? result : 'inconclusive';
+    return { id: rule.id, title: activity ? (rule.id === 'GCC-A3' ? '合併程式變更' : '自動化流程成功') : rule.text,
+      verdict, label: labels[verdict],
+      next: incomplete && verdict === 'inconclusive' ? '資料收集不完整，請檢查讀取權限、查詢期間或來源錯誤後重試。' : advice(rule, verdict, activity) };
+  });
+  const counts = Object.keys(labels).map(k => [labels[k], rows.filter(row => row.verdict === k).length]);
+  return { title: activity ? '倉庫活動摘要' : '提案驗收摘要',
+    result: incomplete ? labels.inconclusive : labels[report.status] || labels.inconclusive,
+    counts: counts.map(([label, n]) => label + ' ' + n + ' 項').join('　'),
+    note: activity ? '兩項活動可能來自不同提交，無法證明特定功能已交付。請用申請書逐項驗收。'
+      : '只核對指定證據。功能品質和撥款仍需人工審查。', rows };
+}
+// [For Future AI] 只翻譯既有結論。不得把活動分數、選填規則或推薦內容當成已交付。
+
+/** __ai_context__：將提案缺件轉成可複製的文字。網頁與桌面共用，不存取外部服務。 */
+const requestsByGap = [
+  ['缺少新增內容：', '請提供實作這項功能的合併 PR 連結和新增內容所在的檔案與行號。'],
+  ['合併紀錄中找不到指定路徑：', '請提供對應的合併 PR 連結和檔案位置，若已改名也請說明。'],
+  ['未找到符合指定期間及 PR 的合併紀錄', '請提供驗收期間內的合併 PR 連結與合併日期。'],
+  ['同一合併缺少測試：', '請提供同一次合併中的測試檔連結與測試案例名稱。'],
+  ['缺少同一 SHA 的成功 push 工作流程：', '請提供同一合併提交推送後成功的 CI 執行連結及提交 SHA。'],
+  ['缺少包含此 SHA 的期限內正式版本：', '請提供期限內包含這次合併的正式版本連結、標籤和發布日期。'],
+  ['合併時間超過本項期限', '請提供期限內的交付紀錄，或說明實際交付日期及延期安排。']
+];
+
+const clean = value => String(value ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+
+export function buildFollowUp(report) {
+  if (!report.config?.deliveryPlan) return null;
+  const requests = [], reviewer = [];
+  const incomplete = report.collection?.status !== 'complete' || report.providerErrors?.length ||
+    report.collection.missingSources?.length || report.evidenceBundle?.errors?.length ||
+    [report.collection.providers, report.evidenceBundle?.statuses].some(statuses =>
+      Object.values(statuses || {}).some(value => !['complete', 'empty'].includes(value)));
+  if (incomplete) reviewer.push('請先確認資料來源、權限及查詢期間，重新收集完整資料後再判斷。');
+  for (const rule of report.rules) {
+    if (rule.required === false || rule.condition?.type !== 'proposal.delivery') continue;
+    const verdict = rule.result?.semantic?.verdict;
+    if (verdict === 'met' || incomplete) continue;
+    const { phase, due, path, marker } = rule.condition;
+    const id = clean(rule.id);
+    const amount = clean(rule.condition.amount);
+    const rawTitle = clean(rule.text);
+    const title = amount && /\d/.test(amount) && /[^\d.,\s]/.test(amount)
+      ? rawTitle.replaceAll(amount, '（金額略）') : rawTitle;
+    const items = (rule.result?.delivery?.gaps || []).map(gap =>
+      requestsByGap.find(([reason]) => reason.endsWith('：') ? gap.startsWith(reason) : gap === reason)?.[1]);
+    if (!path || !marker || !['partially_met', 'not_met'].includes(verdict) || !items.length || items.includes(undefined)) {
+      reviewer.push(`${id} · ${title}　請核對驗收條件及證據，確認後再決定是否補件。`);
+      continue;
+    }
+    requests.push({ id, title, phase: clean(phase), due: clean(due), items: [...new Set(items)] });
+  }
+  const text = requests.length ? [
+    `團隊您好，關於 ${clean(report.repo)}，目前的資料還不足以確認以下項目，請協助補充相關證據。`,
+    ...requests.map(({ id, title, phase, due, items }, index) =>
+      `${index + 1}. ${[phase, id, title, due && '原訂期限 ' + due].filter(Boolean).join(' · ')}\n` +
+      items.map(item => '   • ' + item).join('\n')),
+    '若資料已提供，請指出對應連結或位置，謝謝！'
+  ].join('\n\n') : '';
+  return { requests, reviewer, text };
+}
+// [For Future AI] 只允許明確辨識的缺件。新增判定原因時同步更新上方對照與測試，勿轉傳原始片段、模型意見或來源錯誤。
+
+/** __ai_context__：離線頁面只讀使用者選取的檔案。所有匯入欄位皆以純文字顯示。 */
+const get = id => document.getElementById(id);
+let revision = 0;
+let original = '';
+
+function append(parent, tag, text, className = '') {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = className;
+  parent.append(element);
+  return element;
+}
+
+function clearView() {
+  revision++;
+  get('report').hidden = get('clear').hidden = true;
+  get('draft').value = original = '';
+  for (const id of ['summary', 'reviewer', 'notice', 'status', 'hint']) get(id).replaceChildren();
+  get('status').className = '';
+}
+
+function edited() {
+  get('notice').textContent = '';
+  get('copy').disabled = get('download').disabled = !get('draft').value.trim();
+}
+
+function show(report, demo) {
+  const review = plainReview(report);
+  if (!review || !review.rows.length) throw new Error('Unsupported profile');
+  const summary = get('summary');
+  append(summary, 'small', (demo ? '模擬資料' : '本機報告') + '　·　' + report.repo);
+  append(summary, 'h2', review.title + ' · ' + review.result);
+  append(summary, 'p', review.counts);
+  append(summary, 'small', review.note);
+  const byId = new Map(report.rules.map(rule => [rule.id, rule]));
+  for (const row of review.rows) {
+    const rule = byId.get(row.id);
+    const section = append(summary, 'section', '');
+    const heading = append(section, 'div', '', 'row');
+    append(heading, 'span', row.label, 'badge ' + row.verdict);
+    const title = demo ? (row.id === 'D1' ? '將報告匯出成 PDF' : '搜尋報告全文') : row.title;
+    append(heading, 'strong', report.config?.deliveryPlan ? row.id + ' · ' + title : title);
+    append(section, 'p', row.next);
+    const detail = append(section, 'details', '');
+    append(detail, 'summary', '查看證據與判定依據');
+    append(detail, 'p', rule.result.semantic?.rationale);
+    for (const ref of rule.result.explainability || []) append(detail, 'pre', [ref.snippet, ref.url].filter(Boolean).join('\n'));
+  }
+  const draft = buildFollowUp(report);
+  get('follow').hidden = !draft;
+  if (draft) {
+    if (draft.reviewer.length) append(get('reviewer'), 'h3', '評審先查證');
+    for (const item of draft.reviewer) append(get('reviewer'), 'p', item);
+    get('hint').textContent = draft.text ? '可直接修改草稿。核對後再自行寄送。' : '目前沒有可交給團隊的補件項目。';
+    get('editor').hidden = !draft.text;
+    get('draft').value = original = draft.text;
+    edited();
+  }
+  get('status').textContent = demo ? '範例使用模擬資料，連結僅供說明。' : '報告與證據的 SHA-256 相符。仍須查證作者與資料來源。';
+  get('clear').hidden = get('report').hidden = false;
+}
+
+get('demo').onclick = () => { clearView(); show(sample, true); };
+get('clear').onclick = clearView;
+get('open').onclick = () => get('file').click();
+get('file').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = '';
+  clearView();
+  const current = revision;
+  get('status').className = 'error';
+  if (file.size > 8 * 1024 * 1024) {
+    get('status').textContent = '檔案超過 8 MiB，請使用 CLI 重播。';
+    return;
+  }
+  if (!globalThis.crypto?.subtle) {
+    get('status').textContent = '目前環境無法驗證雜湊，請在支援 Web Crypto 的瀏覽器直接開啟本機 HTML。';
+    return;
+  }
+  get('status').className = '';
+  get('status').textContent = '正在核對報告與證據…';
+  get('clear').hidden = false;
+  try {
+    const report = JSON.parse(await file.text());
+    if (!await verifyWebReport(report, () => current !== revision)) throw new Error('Hash mismatch');
+    if (current === revision) show(report, false);
+  } catch {
+    if (current !== revision) return;
+    clearView();
+    get('status').className = 'error';
+    get('status').textContent = '無法開啟。請選擇未經修改的 v3 提案驗收或 GCC 活動快查 JSON 報告。';
+  }
+};
+get('draft').oninput = edited;
+get('reset').onclick = () => { get('draft').value = original; edited(); };
+get('copy').onclick = async () => {
+  const current = revision;
+  const text = get('draft').value;
+  let message;
+  try {
+    await navigator.clipboard.writeText(text);
+    message = '已複製，送出前請先核對。';
+  } catch {
+    message = '無法存取剪貼簿，請手動選取文字或下載文字檔。';
+  }
+  if (current === revision && text === get('draft').value) get('notice').textContent = message;
+};
+get('download').onclick = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([get('draft').value], { type: 'text/plain;charset=utf-8' }));
+  link.download = 'follow-up.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+// [For Future AI] 不建立遠端連結或持久化報告，切換檔案時要作廢前一次讀取。
+
+</script>
+</body>
+</html>

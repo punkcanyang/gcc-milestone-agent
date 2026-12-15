@@ -1,3 +1,4 @@
+/artifacts/
 node_modules/
 frontend/src-tauri/target/
 .DS_Store

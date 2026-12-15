@@ -19,6 +19,7 @@ import * as api from "./api";
 interface AppState {
   // Reports
   reports: ReportSummary[];
+  currentReportId: string | null;
   currentReport: Report | null;
   currentReportMarkdown: string | null;
   isLoadingReports: boolean;
@@ -78,9 +79,11 @@ interface AppState {
 }
 
 
+let reportRequest = 0;
 export const useStore = create<AppState>((set, get) => ({
   // Initial state
   reports: [],
+  currentReportId: null,
   currentReport: null,
   currentReportMarkdown: null,
   isLoadingReports: false,
@@ -117,27 +120,29 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Load a specific report
   loadReport: async (id: string) => {
-    const { reports } = get();
-    const reportSummary = reports.find((r) => r.id === id);
-
-    if (!reportSummary) {
-      console.error("Report not found:", id);
-      return;
-    }
-
-    set({ isLoadingReport: true, currentReport: null, currentReportMarkdown: null });
-
+    const request = ++reportRequest;
+    set({ isLoadingReport: true, currentReportId: id, currentReport: null, currentReportMarkdown: null });
     try {
+      // 直接重開報告頁時，歷史清單可能尚未載入。切頁後勿顯示先前報告的補件內容。
+      if (!get().reports.some(row => row.id === id)) await get().loadReports();
+      if (request !== reportRequest) return;
+      const reportSummary = get().reports.find(row => row.id === id);
+      if (!reportSummary) {
+        set({ isLoadingReport: false });
+        return;
+      }
       // Load JSON report if available
       if (reportSummary.json_path) {
         const report = await api.readReportJson(reportSummary.json_path);
+        if (request !== reportRequest) return;
         set({ currentReport: report });
       }
 
       // Load markdown report
       const markdown = await api.readReport(reportSummary.report_path);
-      set({ currentReportMarkdown: markdown, isLoadingReport: false });
+      if (request === reportRequest) set({ currentReportMarkdown: markdown, isLoadingReport: false });
     } catch (error) {
+      if (request !== reportRequest) return;
       console.error("Failed to load report:", error);
       set({ isLoadingReport: false });
     }

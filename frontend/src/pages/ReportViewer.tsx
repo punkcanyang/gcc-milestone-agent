@@ -75,7 +75,7 @@ function RuleEvidence({ report, rule }: { report: Report; rule: Rule }) {
 
 export default function ReportViewer() {
   const { id } = useParams<{ id: string }>();
-  const { currentReport, currentReportMarkdown, isLoadingReport, loadReport, runVerification, isRunning } =
+  const { currentReportId, currentReport, currentReportMarkdown, isLoadingReport, loadReport, runVerification, isRunning } =
     useStore();
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
@@ -123,7 +123,7 @@ export default function ReportViewer() {
     }
   }, [id, loadReport]);
 
-  if (isLoadingReport) {
+  if (isLoadingReport || currentReportId !== id) {
     return <LoadingPage message="Loading report..." />;
   }
 

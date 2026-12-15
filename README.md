@@ -1,8 +1,20 @@
 # GCC Milestone Agent
 
-Turn a grant proposal into a checklist. Trace each promise to changed lines, tests, CI and releases on GitHub. Save the evidence and replay the review offline with the CLI or desktop app.
+Check what a grant team delivered on GitHub. Match each promise to code, tests, CI and releases, then copy a request for the missing evidence.
 
-[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-fghi.md)
+**[Download the offline demo](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)** · [Get the Mac app](#desktop-app) · [Run the CLI](#try-it-offline)
+
+[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-kj.md)
+
+## Try a review without installing anything
+
+1. Save [index.html](docs/try/index.html) using **Download raw file** on GitHub. Open it in a browser with JavaScript enabled. No account, server or API key is needed.
+2. Select **試用範例**. Expand **查看證據與判定依據** to see why the PDF export passed and full-text search needs evidence.
+3. Edit the message, then select **複製補件清單** to copy it or **下載文字檔** to save it. You decide what to send.
+
+![Offline viewer showing one matched promise and a draft asking for the missing search PR](assets/readme/offline.png)
+
+Use **開啟自己的報告** for a local v3 proposal or GCC activity report up to 8 MiB. The viewer checks SHA-256 hashes on your device. This detects inconsistent data, but cannot authenticate the author. Switching files clears edits. For new GitHub checks or offline re-evaluation, use the app or CLI.
 
 ## Start with what you have
 
@@ -36,6 +48,16 @@ node src/cli.js --replay docs/examples/proposal-report.json \
 ```
 
 Open `review.html` to inspect the citations and gaps. The sample uses synthetic GitHub data, so its links illustrate the format. Replay needs no credentials. Give each replay fresh paths or omit output flags for automatic Markdown and JSON names.
+
+### Ask the team for evidence
+
+```sh
+node src/cli.js --follow-up docs/examples/proposal-report.json
+```
+
+The example asks for the merged PR and location of the search feature. It skips PDF export. The command verifies the archived JSON and writes only the team draft to stdout. Reviewer reminders go to stderr. Empty stdout means there is nothing ready to share when the command succeeds.
+
+Only required proposal items with a known evidence gap enter the draft. Incomplete collection, ambiguous results and missing criteria go to the reviewer. Check the repository, phase, title and dates before sharing. Nothing is sent automatically. Desktop and web edits stay on screen. New proposal reports include the draft in Markdown, HTML and JSON (`followUp`). Activity checks cannot produce a proposal request.
 
 ## Check recent activity
 
@@ -225,6 +247,10 @@ Set credentials through the environment. Use `GITHUB_TOKEN` or `GH_TOKEN` for au
 
 ## Desktop app
 
+**Apple Silicon Mac preview, macOS 12 or later.** Sign in to GitHub, open the [latest successful master push](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush), then download **GCC-Milestone-Agent-macOS-arm64** under **Artifacts**. Builds are retained for 30 days.
+
+Unzip the archive. In its folder, run `shasum -a 256 -c SHA256SUMS`. Both files should report `OK`. Open the DMG and drag the app to Applications. This preview is ad hoc signed and has no Apple notarization. Gatekeeper rejected the local preview during assessment. Keep system security settings enabled. The included `index.html` works independently.
+
 The React and Tauri app shares the CLI engine. Project YAML defines collection settings. The project database manages phase IDs, titles, dependencies and profile selections. Settings controls report storage. GitHub credentials use the OS credential store.
 
 Open a v3 report and select **離線重播並另存**. History labels the copy. The dashboard matches exact phase IDs and counts only live reports. Use the CLI to test alternate rules.
@@ -232,15 +258,20 @@ Open a v3 report and select **離線重播並另存**. History labels the copy. 
 Build on macOS with official Node.js 22 or newer, Rust stable and the matching target architecture. The bundle includes Node, providers and Chromium for PDF export. The app uses the `trash` command for report and profile deletion.
 
 ```sh
+npm ci
 npm ci --prefix frontend
 npx playwright install chromium --only-shell
-npm run tauri --prefix frontend -- build --bundles app
+npm run package:mac
 ```
+
+The command builds and mounts the DMG, tests the bundled engine and writes the image, HTML and checksums to `artifacts/`.
 
 ## Development
 
 ```sh
+npm run web:build
 npm test
+npm run test:web
 npm run pack:check
 npm test --prefix frontend
 cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml

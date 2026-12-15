@@ -8,6 +8,7 @@
  *   3. 計算加權分數並生成 Markdown/JSON/HTML 報告
  * 關鍵依賴：providers/（證據收集）, rule-engine.js, html-report.js
  */
+import { buildFollowUp } from './follow-up.js';
 import { plainReview } from './quick-start.js';
 import { collectDeliveryEvidence } from './delivery-evidence.js';
 import { evaluateDelivery, reviewChanges } from './delivery.js';
@@ -339,7 +340,7 @@ function buildReport({
   ruleEval,
   collection,
   providerErrors,
-  communityHealthMarkdown, proposalSection, plainSection
+  communityHealthMarkdown, proposalSection, plainSection, followUp
 }) {
   // WHY: 如果有 provider 收集失敗，在報告中標記
   const required = requiredStats(ruleEval);
@@ -369,6 +370,8 @@ function buildReport({
     formatPhaseSection(phase) +
     `- Required checks passed: ${required.passed}/${required.total}\n` +
     `- Rule Pass Rate: ${ruleEval.passRate}% (${ruleEval.passed}/${ruleEval.total}, including optional)\n\n` +
+    (followUp?.reviewer.length ? '## 評審先查證\n\n' + followUp.reviewer.map(line => '    ' + line).join('\n') + '\n\n' : '') +
+    (followUp?.text ? '## 團隊補件清單（草稿）\n\n' + followUp.text.replace(/^./gm, '    $&') + '\n\n' : '') +
     (plainSection ? `## ${plainSection.title} · ${plainSection.result}\n\n${plainSection.counts}\n\n${plainSection.note}\n\n` +
       plainSection.rows.map(row => '    ' + [row.label, row.title, row.next].join(' · ').replace(/[\r\n]+/g, ' ')).join('\n') + '\n\n' : '') +
     `## Evidence Summary\n` +
@@ -622,9 +625,10 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   if (phaseJsonOut) payload.phaseArchive = path.basename(phaseJsonOut);
   const review = plainReview({ ...payload, config });
   if (review) payload.plainReview = review;
+  if (plan) payload.followUp = buildFollowUp({ ...payload, config });
   sealReport(payload, evidence, config);
   const report = buildReport({ ...shared, communityHealthMarkdown,
-    plainSection: review, proposalSection: plan && deliveryMarkdown(plan, ruleEval.rules, evidence) }) +
+    followUp: payload.followUp, plainSection: review, proposalSection: plan && deliveryMarkdown(plan, ruleEval.rules, evidence) }) +
     (images.attachments.length ? '\n## Visual Evidence\n' + images.attachments.map(a => `![${a.source || 'screenshot'}](${a.url})`).join('\n') : '') +
     (images.warnings.length ? '\n## Attachment Warnings\n' + images.warnings.join('\n') : '');
 

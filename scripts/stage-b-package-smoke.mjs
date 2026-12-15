@@ -18,6 +18,11 @@ await fs.writeFile(path.join(sandbox,'rules.yaml'),'rules:\n  - id: release\n   
 const input={version:1,pipeline:true,workspace:{reportsDir:path.join(sandbox,'custom reports'),profilesDir:sandbox},
  project:{repo:'owner/repo',configYaml:`rulesFile: ${JSON.stringify(path.join(sandbox,'rules.yaml'))}\ndependencyPolicy: require-met\nproviders: github-api\n`,
  phases:[{phase_id:'M2',title:'Second',depends_on:'["M1"]'},{phase_id:'M1',title:'First',depends_on:'[]'}]},options:{}};
+const followUp = spawnSync(node, [path.join(engine, 'src/cli.js'), '--follow-up',
+  path.join(root, 'docs/examples/proposal-report.json')], { cwd: sandbox, env, encoding: 'utf8', timeout: 30000 });
+assert.equal(followUp.status, 0, followUp.stderr);
+assert.match(followUp.stdout, /D2 · Search the full text of reports/);
+assert.doesNotMatch(followUp.stdout, /D1 · Export/);
 // 由封裝後的 Node 實際載入 unpdf，驗證獨立引擎可以讀取文字 PDF。
 const proposal = spawnSync(node, [path.join(engine, 'src/desktop-bridge.js')], {
   cwd: sandbox, env, encoding: 'utf8', timeout: 30000,

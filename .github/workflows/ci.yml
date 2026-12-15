@@ -37,5 +37,17 @@ jobs:
       - run: cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
       - name: Proposal form and report in Chromium with offline GitHub fixture
         run: node scripts/proposal-ui-smoke.mjs
-      - name: Packaged engine, empty PATH, offline phases and PDF
-        run: node scripts/stage-b-package-smoke.mjs "frontend/src-tauri/target/release/bundle/macos/GCC Milestone Agent.app/Contents/Resources/engine"
+      - name: Open standalone HTML in offline Chromium
+        run: npm run test:web
+      - name: Verify DMG and test its packaged engine, empty PATH, offline phases and PDF
+        run: node scripts/package-macos.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GCC-Milestone-Agent-macOS-arm64
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+          path: |
+            artifacts/*.dmg
+            artifacts/index.html
+            artifacts/SHA256SUMS

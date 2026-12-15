@@ -59,3 +59,31 @@ test('offline replay submits a report ID without a project and refreshes history
   assert.equal(calls[0][1].request.project_id, undefined);
   assert.equal(useStore.getState().reports[0].id, 'replay');
 });
+
+test('direct report reload and slow previous reads cannot replace a newer draft', async () => {
+  const reports = ['a', 'b'].map(id => ({ id, json_path: id + '.json', report_path: id + '.md' }));
+  let resume, reading;
+  const started = new Promise(resolve => { reading = resolve; });
+  reset(async (name, args) => {
+    if (name === 'list_reports') return reports;
+    if (name === 'read_report_json') {
+      if (args.jsonPath === 'a.json') {
+        reading();
+        await new Promise(resolve => { resume = resolve; });
+      }
+      return { runId: args.jsonPath };
+    }
+    return args.reportPath;
+  });
+  const first = useStore.getState().loadReport('a');
+  await started;
+  await useStore.getState().loadReport('b');
+  resume();
+  await first;
+  assert.equal(useStore.getState().currentReport.runId, 'b.json');
+  assert.equal(useStore.getState().currentReportMarkdown, 'b.md');
+  await useStore.getState().loadReport('missing');
+  assert.equal(useStore.getState().currentReport, null);
+  assert.equal(useStore.getState().currentReportMarkdown, null);
+  assert.equal(useStore.getState().isLoadingReport, false);
+});

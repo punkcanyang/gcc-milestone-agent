@@ -4,29 +4,11 @@
  */
 import crypto from 'node:crypto';
 
-export const SCHEMA_VERSION = 3;
-export const DECISION_VERSION = 'required-structured-v2';
-export const SCORING_VERSION = 'activity60-rules40-bonus20-v1';
+import { canonicalString, reportChecks, itemContent, ruleDefinitions, SCHEMA_VERSION, DECISION_VERSION, SCORING_VERSION } from './report-format.js';
+export { ruleDefinitions, SCHEMA_VERSION, DECISION_VERSION, SCORING_VERSION };
 
 export function digest(value) {
-  const canonical = JSON.stringify(value, (_, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]]))
-      : v);
-  return crypto.createHash('sha256').update(canonical).digest('hex');
-}
-
-export function ruleDefinitions(rules) {
-  return rules.map(({ result, ...definition }) => definition);
-}
-
-function itemContent(item) {
-  const { attachments, ...metadata } = item.metadata || {};
-  return {
-    source: item.source, type: item.type, url: item.url || null,
-    title: item.title || '', body: item.body || '',
-    eventAt: metadata.eventAt || null, metadata
-  };
+  return crypto.createHash('sha256').update(canonicalString(value)).digest('hex');
 }
 
 export function makeBundle(evidence, { runId, startedAt, attachments }) {
@@ -59,17 +41,10 @@ export function sealReport(payload, bundle, config) {
 }
 
 export function verifyReport(report) {
-  if (report?.schemaVersion !== SCHEMA_VERSION || report.decisionVersion !== DECISION_VERSION ||
-      report.scoringVersion !== SCORING_VERSION || report.evidenceBundle?.version !== 1) {
-    throw new Error('Unsupported report version. Replay requires a schema v3 evidence bundle.');
-  }
-  const { reportHash, ...content } = report;
-  const { config, rules, evidenceBundle: bundle } = report;
-  if (digest(content) !== reportHash || !config || !Array.isArray(rules) || !Array.isArray(bundle.items) ||
-      !report.runId || !bundle.runId || digest(config) !== report.configHash ||
-      digest(ruleDefinitions(rules)) !== report.rulesHash || digest(bundle) !== report.evidenceHash ||
-      bundle.items.some(item => digest(itemContent(item)) !== item.sha256)) {
-    throw new Error('Report integrity check failed. Check the original JSON and its SHA-256 hashes.');
+  for (const [value, expected] of reportChecks(report)) {
+    if (digest(value) !== expected) {
+      throw new Error('Report integrity check failed. Check the original JSON and its SHA-256 hashes.');
+    }
   }
 }
 // [For Future AI] 新版判定或計分行為須更新版本。雜湊不包含任何外部檔案，附件使用報告內嵌內容。

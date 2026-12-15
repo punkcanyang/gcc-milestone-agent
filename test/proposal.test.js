@@ -111,9 +111,16 @@ for (const [mode, status] of Object.entries({
   const run = await executePlan(plan, confirmed, context);
   assert.equal(run.payload.status, status);
   assert.ok(run.payload.rules[0].result.delivery.gaps.length > 0);
+  const { requests, reviewer, text } = run.payload.followUp;
   if (status === 'inconclusive') {
+    assert.equal(text, '');
+    assert.equal(reviewer.length, 1);
     assert.equal(run.exitCode, 2);
     await assert.rejects(fs.access('.gcc-milestone/snapshots/qa_demo.json'));
+  } else {
+    assert.deepEqual(requests.map(row => row.id), ['D1']);
+    assert.match(text, /Export PDF/);
+    assert.equal(reviewer.length, 0);
   }
 });
 

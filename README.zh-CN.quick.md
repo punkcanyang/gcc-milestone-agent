@@ -4,7 +4,19 @@
 
 [详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
 
+## 不安装，先试一次验收
+
+1. [下载离线网页](https://github.com/punkcanyang/gcc-milestone-agent/raw/refs/heads/master/docs/try/index.html)，用浏览器打开 `index.html`。如果看到了源代码，请在 [GitHub 文件页](docs/try/index.html) 选择 **Download raw file**。
+2. 点「試用範例」，展开「查看證據與判定依據」。PDF 导出已有证据，全文搜索还缺对应的合并 PR 和文件位置。
+3. 修改右侧草稿，点「複製補件清單」或「下載文字檔」。核对后自行发送。
+
+![离线验收与补件草稿](assets/readme/offline.png)
+
+点「開啟自己的報告」可以读取本机的 v3 提案验收或 GCC 活动快查 JSON，最大 8 MiB。文件只在本机处理，切换文件会清除草稿修改。
+
 ## 在桌面版开始
+
+使用 macOS 12 或更新版本的 Apple Silicon Mac 用户可从 [GitHub Actions](https://github.com/punkcanyang/gcc-milestone-agent/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush) 最近成功的 master 推送下载 **GCC-Milestone-Agent-macOS-arm64**，需要登录。解压后按[安装说明](README.zh-CN.full.md#安装-mac-预览版)核对校验值。预览版未经 Apple 公证，本机 Gatekeeper 评估拒绝了该应用。
 
 | 你手上有 | 第一步 |
 | --- | --- |
@@ -27,6 +39,8 @@ node src/cli.js --replay docs/examples/proposal-report.json \
 ```
 
 打开 `review.html`。[模拟申请书](docs/examples/proposal.md)承诺导出 PDF 和全文搜索。PR #7 有 PDF 实现、测试、同一提交的 CI 和正式版本。找不到搜索功能的交付文件，因此只通过一项，总结果为 `partially_met`。再次重放请换新文件名。
+
+要单独取出给团队的补件文字，可运行 `node src/cli.js --follow-up docs/examples/proposal-report.json`。读取失败或证据不明确时，先由评审人查证。详见[补件说明](README.zh-CN.full.md#生成补件清单)。
 
 ## 用自己的申请书
 

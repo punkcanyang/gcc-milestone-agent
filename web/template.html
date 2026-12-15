@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GCC Milestone Agent · 離線驗收</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7ef;color:#123b31;font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+main,header{width:min(100% - 36px,1030px);margin:auto}
+header,.actions,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{padding:25px 0;justify-content:space-between}
+strong{letter-spacing:.02em}
+small,#status,#notice{font-size:14px}
+.hero{background:#103e34;color:#fffef3;padding:clamp(22px,5vw,48px);border-radius:24px}
+h1,h2,h3,p{margin:0 0 .65em}
+h1{font-size:clamp(28px,5vw,43px);letter-spacing:-.03em;line-height:1.25}
+h2{font-size:22px}
+h3{font-size:17px}
+.hero small{color:#c3decc}
+button,textarea{font:inherit;color:inherit}
+button{font-weight:650;border:1px solid #99ac9c;border-radius:10px;background:none;padding:10px 17px;cursor:pointer}
+button:hover,summary:hover{text-decoration:underline}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:#d7f887;color:#143c31;border-color:transparent}
+.actions{margin:18px 0 10px}
+#status{margin:14px 0;min-height:1.5em}
+#status.error{color:#922512}
+.grid{display:grid;gap:18px;grid-template-columns:1fr 1fr;align-items:start}
+article{background:white;padding:clamp(18px,3vw,30px);border:1px solid #d7dfd4;border-radius:18px;min-width:0}
+section{border-top:1px solid #dce3da;padding:18px 0 0;margin-top:18px}
+.row{margin-bottom:12px}
+.badge{background:#fff0cf;color:#804300;padding:4px 9px;border-radius:6px;font-size:14px;font-weight:700}
+.met{background:#daf2de;color:#1b5b40}
+summary{cursor:pointer;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f3;border-radius:10px;padding:12px;width:100%}
+pre{font-size:14px}
+textarea{resize:vertical;border:1px solid #abb9af;display:block;margin-top:12px}
+#copy{background:#124437;color:white}
+footer{font-size:14px;color:#4d695e;padding:24px 0 40px}
+[hidden]{display:none!important}
+@media(max-width:760px){.grid{grid-template-columns:100%}header{gap:4px;padding:16px 0}.actions{gap:8px}button{padding:10px 13px}}
+</style>
+</head>
+<body>
+<header><strong>GCC Milestone Agent</strong><small>離線版　·　檔案只在這台裝置處理</small></header>
+<main>
+<div class="hero">
+  <h1>兩項承諾，都有交付證據嗎？</h1>
+  <p>一份模擬提案承諾了 PDF 匯出與全文搜尋。看完證據，再決定要向團隊索取什麼。</p>
+  <div class="actions">
+    <button id="demo" class="primary">試用範例</button>
+    <button id="open">開啟自己的報告</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="clear" hidden>清除畫面</button>
+  </div>
+  <small>支援提案驗收及 GCC 活動快查的 v3 JSON 報告，最大 8 MiB。切換報告會清除編輯內容。</small>
+</div>
+<noscript>請在瀏覽器中啟用 JavaScript 並重新開啟本機檔案。</noscript>
+<p role="status" id="status"></p>
+<div class="grid" id="report" hidden>
+  <article id="summary"></article>
+  <article id="follow">
+    <div id="reviewer"></div>
+    <h2><label for="draft">團隊補件清單</label></h2>
+    <p id="hint"></p>
+    <div id="editor">
+      <textarea id="draft" rows="10" autocomplete="off" spellcheck="false"></textarea>
+      <div class="actions">
+        <button id="copy">複製補件清單</button>
+        <button id="download">下載文字檔</button>
+        <button id="reset">還原草稿</button>
+      </div>
+      <p role="status" id="notice"></p>
+    </div>
+  </article>
+</div>
+<footer>此頁只閱讀封存的報告。若要查詢 GitHub、驗收新提案或重跑判定，請使用桌面版或 CLI。</footer>
+</main>
+<script type="module">
+<!-- application -->
+</script>
+</body>
+</html>
