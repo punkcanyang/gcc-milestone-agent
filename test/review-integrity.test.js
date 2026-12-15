@@ -138,3 +138,43 @@ test('a custom copy in reportsDir cannot stand in for a missing official archive
   assert.equal(next.status, 1);
   assert.match(next.stderr, /Phase M2 blocked.*no prior result/);
 });
+
+test('batch reserves snapshot and parent paths before any request or output', async () => {
+  for (const [first, second] of [
+    [{ jsonOut: '.gcc-milestone/snapshots/qa_two.json' }, {}],
+    [{ out: 'result' }, { jsonOut: 'result/two.json' }],
+    [{ jsonOut: 'result/one.json' }, { out: 'result' }],
+    [{ out: 'reports/index.html/one.md' }, {}],
+    [{ out: 'reports' }, {}]
+  ]) {
+    const cwd = await temp();
+    await fs.writeFile(path.join(cwd, 'batch.yml'), JSON.stringify({
+      milestone: 'Ship', projects: [{ repo: 'qa/one', ...first }, { repo: 'qa/two', ...second }]
+    }));
+    const result = cli(cwd, ['--batch', 'batch.yml']);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /Output path collision/);
+    assert.deepEqual(await fs.readdir(cwd), ['batch.yml']);
+  }
+});
+
+test('a later update cannot turn an unknown merge into a definite rejection or pass', async t => {
+  const cwd = await temp();
+  process.chdir(cwd);
+  t.after(() => process.chdir(root));
+  await fs.writeFile('pull.yml', 'rules: [{condition: {type: pull.merged}}]');
+  const options = { repo, milestone: 'Merged', rulesFile: 'pull.yml', since: '2026-03-01', until: '2026-03-02' };
+  const pull = { state: 'closed', updated_at: '2026-03-04T01:00:00Z' };
+  t.mock.method(globalThis, 'fetch', async url => Response.json(url.includes('/pulls?') ? [pull] : []));
+  for (const value of [undefined, 'invalid', '2026-02-29T10:00:00Z', '2026-03-01T24:00:00Z']) {
+    pull.merged_at = value;
+    const result = await runMilestoneCheck(options);
+    assert.equal(result.payload.status, 'inconclusive', String(value));
+    assert.equal(result.exitCode, 2);
+    await missing('.gcc-milestone/snapshots/qa_repo.json');
+  }
+  pull.merged_at = null;
+  assert.equal((await runMilestoneCheck(options)).payload.status, 'not_met');
+  pull.merged_at = '2026-03-01T10:00:00Z';
+  assert.equal((await runMilestoneCheck(options)).payload.status, 'met');
+});

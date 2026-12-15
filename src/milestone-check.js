@@ -18,7 +18,7 @@ import { evaluateMilestoneRules, loadRulesFromFile, recalculateRuleEval } from '
 import { applyLlmSemanticEvaluation } from './llm-semantic.js';
 import { renderHtmlReport } from './html-report.js';
 import { collectFromProviders, flattenCounts, flattenLinks } from './providers/index.js';
-import { PROVIDER_SOURCES } from './providers/types.js';
+import { PROVIDER_SOURCES, isIsoDate } from './providers/types.js';
 import { buildCommunityHealth, computeTrend, formatCommunityHealthMarkdown } from './community-health.js';
 import { saveSnapshot, loadPreviousSnapshot } from './snapshot-store.js';
 import { loadPhaseTimelineData } from './phase-reports.js';
@@ -61,9 +61,7 @@ const DEFAULT_LLM_MODEL = 'gpt-5-mini';
 function normalizeDate(input, key = 'since') {
   if (input == null || input === '') return null;
   const d = new Date(input);
-  const date = input instanceof Date ? null : String(input).match(/^(\d{4}-\d\d-\d\d)(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/i);
-  if (Number.isNaN(d.getTime()) || (!(input instanceof Date) &&
-      (!date || new Date(date[1]).toISOString().slice(0, 10) !== date[1]))) {
+  if (Number.isNaN(d.getTime()) || (!(input instanceof Date) && !isIsoDate(input))) {
     throw new Error(`Invalid --${key} date: ${input}`);
   }
   return d.toISOString();

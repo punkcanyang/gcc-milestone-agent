@@ -11,7 +11,7 @@ import path from 'node:path';
 
 const SNAPSHOT_DIR = '.gcc-milestone/snapshots';
 
-function snapshotPath(repo) {
+export function snapshotPath(repo) {
   const safe = repo.replace(/[^a-zA-Z0-9_-]/g, '_');
   return path.join(SNAPSHOT_DIR, `${safe}.json`);
 }

@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import { resolveOptions } from './config-loader.js';
 import { validateMilestones } from './phase-config.js';
 import { detectDependencyWarnings, resolvePhaseOutputPaths, formatPhaseTimestamp } from './phase-reports.js';
+import { snapshotPath } from './snapshot-store.js';
 import { runMilestoneCheck } from './milestone-check.js';
 
 export function orderedPhases(milestones) {
@@ -26,7 +27,9 @@ async function outputIdentity(file) {
   const suffix = [];
   while (true) {
     try {
-      const { dev, ino } = await fs.stat(current, { bigint: true });
+      const stat = await fs.stat(current, { bigint: true });
+      if (!suffix.length && stat.isDirectory()) throw new Error(`Output path collision: ${file} is a directory`);
+      const { dev, ino } = stat;
       let name = suffix.join('/');
       if (process.platform === 'darwin' || process.platform === 'win32') name = name.normalize('NFC').toLowerCase();
       return `${dev}:${ino}/${name}`;
@@ -43,17 +46,30 @@ async function outputIdentity(file) {
 }
 
 export async function assertDistinctOutputs(groups) {
-  const targets = new Map();
+  const files = new Map();
+  const directories = new Map();
+  const reservedSnapshots = new Set();
   for (const [index, group] of groups.entries()) {
-    for (const key of ['out', 'jsonOut', 'htmlOut', 'phaseJsonOut']) {
-      const file = group[key];
+    const targets = { out: group.out, jsonOut: group.jsonOut, htmlOut: group.htmlOut, phaseJsonOut: group.phaseJsonOut };
+    // 同一個 repo 的不同期別共用趨勢快照。不同 repo 即使正規化後同名也不能共用。
+    if (group.repo && !reservedSnapshots.has(group.repo)) {
+      targets.snapshot = snapshotPath(group.repo);
+      reservedSnapshots.add(group.repo);
+    }
+    for (const [key, file] of Object.entries(targets)) {
       if (!file || (key === 'phaseJsonOut' && file === group.jsonOut)) continue;
       const identity = await outputIdentity(file);
       const label = `${group.repo || 'dashboard'} (#${index + 1}) ${key}`;
-      if (targets.has(identity)) {
-        throw new Error(`Output path collision: ${targets.get(identity)} and ${label} target ${file}. Use distinct paths or automatic output names.`);
+      const conflict = files.get(identity) || directories.get(identity);
+      if (conflict) throw new Error(`Output path collision: ${conflict} and ${label} target ${file}. Use distinct paths or automatic output names.`);
+      // identity 是最近存在的 inode 加上尚未建立的路徑，以 / 分隔。
+      const parts = identity.split('/');
+      for (let i = 2; i < parts.length; i++) {
+        const parent = parts.slice(0, i).join('/');
+        if (files.has(parent)) throw new Error(`Output path collision: ${files.get(parent)} is a parent of ${label} (${file})`);
+        directories.set(parent, label);
       }
-      targets.set(identity, label);
+      files.set(identity, label);
     }
   }
 }

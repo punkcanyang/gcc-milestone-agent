@@ -7,7 +7,7 @@
  *   2. 按時間窗口過濾
  *   3. 轉換為統一的 EvidenceItem 格式
  */
-import { EVIDENCE_TYPES, PROVIDER_SOURCES, makeTimeFilter } from './types.js';
+import { EVIDENCE_TYPES, PROVIDER_SOURCES, isIsoDate, makeTimeFilter } from './types.js';
 import { MAX_PAGES, collectPages, collectRestPages, extractNextLink, paginationMetadata, selectEvents } from './github-pagination.js';
 
 const GITHUB_API = 'https://api.github.com';
@@ -16,13 +16,13 @@ const PAGE_SIZE_RELEASES = 30;
 
 function mergedState(pull) {
     if (pull.state === 'open' || pull.merged_at === null) return false;
-    if (!Number.isFinite(Date.parse(pull.merged_at))) return null;
+    if (!isIsoDate(pull.merged_at)) return null;
     return !pull.draft;
 }
 
 function publishedState(release) {
     if (release.draft || release.prerelease || release.published_at === null) return false;
-    return Number.isFinite(Date.parse(release.published_at)) ? true : null;
+    return isIsoDate(release.published_at) ? true : null;
 }
 
 /**
@@ -61,7 +61,12 @@ const githubApiProvider = {
             collectRestPages(`${base}/releases?per_page=${PAGE_SIZE_RELEASES}`, token, { resourceName: 'releases' })
         ]);
 
-        const pullTime = p => p.merged_at && inWindow(p.merged_at) ? p.merged_at : p.updated_at;
+        const pullTime = p => {
+            if (isIsoDate(p.merged_at) && inWindow(p.merged_at)) return p.merged_at;
+            // 截止日之後的更新無法排除期內合併。缺少合併時間時保留未知狀態。
+            if (mergedState(p) === null && untilIso && Date.parse(p.updated_at) > Date.parse(untilIso)) return null;
+            return p.updated_at;
+        };
         const commits = selectEvents(commitsRaw, inWindow, c => c.commit?.author?.date);
         const pulls = selectEvents(pullsRaw, inWindow, pullTime);
         const issues = selectEvents(issuesRaw, inWindow, i => i.updated_at).filter(i => !i.pull_request);

@@ -8,6 +8,14 @@
  *   3. 定義所有合法的 evidence type 和 source 列舉
  */
 
+// 日期與事件使用相同的 ISO 格式。Date.parse 會把 2 月 30 日偷偷轉成 3 月。
+export function isIsoDate(value) {
+    if (typeof value !== 'string') return false;
+    const match = /^(\d{4}-\d\d-\d\d)(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/i.exec(value);
+    return Boolean(match && Number.isFinite(Date.parse(value)) &&
+        new Date(match[1]).toISOString().slice(0, 10) === match[1]);
+}
+
 // --- 合法的 evidence type 列舉 ---
 // WHY: 集中管理避免各 provider 各自定義導致不一致
 export const EVIDENCE_TYPES = {

@@ -76,7 +76,9 @@ const articleCrawlerProvider = {
                     
                     // 截斷文字
                     if (innerText.length > MAX_CONTENT_LENGTH) {
-                        innerText = innerText.substring(0, MAX_CONTENT_LENGTH) + '\n... [Content Truncated]';
+                        // 不將 UTF-16 代理對切成兩半，否則 Rust 無法讀取封存 JSON。
+                        const head = innerText.slice(0, MAX_CONTENT_LENGTH).replace(/[\uD800-\uDBFF]$/, '');
+                        innerText = head + '\n... [Content Truncated]';
                     }
 
                     // 取得頁面標題

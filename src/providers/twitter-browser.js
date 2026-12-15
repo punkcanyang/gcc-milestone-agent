@@ -89,7 +89,7 @@ const twitterBrowserProvider = {
                 type: EVIDENCE_TYPES.SOCIAL_METRIC,
                 source: PROVIDER_SOURCES.TWITTER_BROWSER,
                 title: `Twitter handle: @${handle}`,
-                body: `Twitter profile followers: ${followerCount} (Source: ${extractSource}). Screenshot saved to ${screenshot.path}`,
+                body: `Twitter profile followers: ${followerCount} (Source: ${extractSource}).`,
                 url: url,
                 metadata: {
                     handle,
