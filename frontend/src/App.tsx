@@ -1,5 +1,6 @@
 import { Routes, Route } from "react-router-dom";
 import Layout from "./components/Layout";
+import Proposal from "./pages/Proposal";
 import Dashboard from "./pages/Dashboard";
 import NewVerification from "./pages/NewVerification";
 import ReportViewer from "./pages/ReportViewer";
@@ -12,6 +13,7 @@ function App() {
     <Routes>
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
+        <Route path="proposal" element={<Proposal />} />
         <Route path="new" element={<NewVerification />} />
         <Route path="report/:id" element={<ReportViewer />} />
         <Route path="history" element={<History />} />

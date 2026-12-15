@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "source": {
+    "kind": "text",
+    "ref": "proposal.md",
+    "text": "# Demo · Simulated grant\n\nRepo: qa/demo\n\n## M1 · 2026-10-31 · 100 USDC\n\n- Export a report as PDF\n- Search the full text of reports\n",
+    "sha256": "9b4d89d4c1ce613159c7d5f398da13aa9e8bd870bd3845a544d805d4a4c7df8e"
+  },
+  "project": "Demo · Simulated grant",
+  "repo": "qa/demo",
+  "extraction": "heuristic",
+  "commitments": [
+    {
+      "id": "D1",
+      "pr": "",
+      "path": "src/export.ts",
+      "marker": "exportPdf",
+      "testPath": "test/export.test.ts",
+      "testMarker": "exports a PDF",
+      "workflow": "CI",
+      "releaseTag": "v1.0.0",
+      "phase": "M1",
+      "quote": "- Export a report as PDF",
+      "text": "Export a report as PDF",
+      "due": "2026-10-31",
+      "amount": "100 USDC"
+    },
+    {
+      "id": "D2",
+      "pr": "",
+      "path": "src/search.ts",
+      "marker": "fullTextSearch",
+      "testPath": "test/search.test.ts",
+      "testMarker": "searches full text",
+      "workflow": "CI",
+      "releaseTag": "",
+      "phase": "M1",
+      "quote": "- Search the full text of reports",
+      "text": "Search the full text of reports",
+      "due": "2026-10-31",
+      "amount": "100 USDC"
+    }
+  ]
+}

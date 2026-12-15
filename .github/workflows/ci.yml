@@ -35,5 +35,7 @@ jobs:
       - run: npm test --prefix frontend
       - run: npm run tauri --prefix frontend -- build --bundles app
       - run: cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
+      - name: Proposal form and report in Chromium with offline GitHub fixture
+        run: node scripts/proposal-ui-smoke.mjs
       - name: Packaged engine, empty PATH, offline phases and PDF
         run: node scripts/stage-b-package-smoke.mjs "frontend/src-tauri/target/release/bundle/macos/GCC Milestone Agent.app/Contents/Resources/engine"

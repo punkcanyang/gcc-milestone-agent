@@ -2,7 +2,7 @@
 
 用同一套规则检查项目交付，保存证据，并在评审时离线重放。命令行和桌面应用共用验收逻辑。最终审批和资金分配由评审人决定。
 
-[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [本次修改和测试](docs/reviews/2026-12-15-verification.md)
+[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [提案验收修改与测试](docs/reviews/2026-12-15-de.md)
 
 ## 离线查看验收过程
 
@@ -15,6 +15,31 @@ node src/cli.js --replay docs/examples/gcc-report.json \
 ```
 
 示例中，合并 PR 和 CI 成功两项必要条件均通过，技术结论为 `met`。全部十条规则中，另八条留给人工审查。因此报告同时显示必要项 2/2、全部规则 2/10、参考分 21/100、人工审查状态 `not_reviewed`。
+
+## 按申请书逐项验收
+
+[申请书](docs/examples/proposal.md)承诺导出 PDF 和全文搜索。[验收清单](docs/examples/proposal-plan.json)为两项功能分别指定代码、测试和工作流。[模拟报告](docs/examples/proposal-report.md)只找到 PDF 交付，总结果为 `partially_met`。以下两条命令均可离线执行。
+
+```sh
+node src/cli.js --replay docs/examples/proposal-report.json --html-out promises.html
+node src/cli.js --proposal docs/examples/proposal.md --plan-out draft.json
+```
+
+1. **导入自己的申请书。** 桌面选择「提案驗收」。命令行用 `--proposal` 指定 Markdown、纯文本、可提取文字的 PDF、GitHub Issue 或 Discussion 链接。标准输入用 `-`。Discussion 需要 `GITHUB_TOKEN` 或 `GH_TOKEN`。单个文件最多 8 MiB，PDF 最多 100 页，正文最多 120,000 字符。扫描件需要另备文字稿。
+2. **核对草稿。** 本机解析支持期别标题、条列与简单表格。检查是否漏项，确认 `project` 和实际交付仓库 `repo`。保留完整 `source`，每项的 `quote` 必须能在正文中找到。核对 `phase`、`due` 和 `amount`。金额仅供复核，同一期的预算可能重复出现。最多 50 项。
+3. **填写验收条件。** `path` 和 `testPath` 是仓库内的完整相对路径。`marker` 和 `testMarker` 要在新增行出现，区分大小写，至少三个字符。代码交付还要填 `workflow`，要求同一次合并包含实现和测试，且同一 SHA 的 push 工作流成功。文本说明文件可只填 `path` 和 `marker`。可选 `pr` 限定编号，`releaseTag` 要求正式版本包含该提交。
+4. **确认后采集。** 示例仓库 `qa/demo` 为虚构数据。将草稿改为真实项目后再执行下方命令。输出包括 Markdown、JSON 和 HTML。省略 `--plan-phase` 可检查所有期别。验收清单与 YAML 流水线相互独立。
+
+```sh
+node src/cli.js --plan draft.json --confirm-plan --plan-phase M1 \
+  --since 2026-10-01 --reports-dir reports
+```
+
+`due` 包含 UTC 当天，`--until` 为精确上限，两者取较早者。已完成 CI 的最后更新时间用作保守判断。正式版本记录采集时的标签目标 SHA，无法还原标签曾经指向的所有提交。
+
+最多读取 20 次合并、每次 100 个文件、2 MiB 整理后的变更及 40 次版本比较。超限时缩小时间范围或指定 PR。多次提交的 rebase 可能只看到最后一次提交的差异。工具不会运行交付代码，也无法确认 CI 实际执行了指定测试，请复核报告中的行号、断言和工作流。
+
+**隐私与模型。** 草稿含完整原文，JSON 报告可能包含私有代码。默认本机解析。导入和验收分别选择 `--semantic-mode llm`，前者将正文发送给 OpenAI，后者发送承诺和最多 160 行抽样内容。需要 `OPENAI_API_KEY`，可能产生费用。建议不会改变判定，重放不会调用模型。
 
 ## 运行实际检查
 
@@ -37,7 +62,7 @@ node src/cli.js --repo owner/name --milestone "十月交付" \
 | JSON 状态 | 退出码 | 含义 |
 | --- | --- | --- |
 | `met` | 0 | 所有必要条件通过 |
-| `partially_met` | 0 | 部分必要条件通过 |
+| `partially_met` | 0 | 部分必要条件通过，或已找到某项交付的部分证据 |
 | `not_met` | 0 | 没有必要条件通过 |
 | `inconclusive` | 2 | 必要条件无法确认、未设置必要条件或采集不完整 |
 | 执行失败 | 1 | 配置、依赖或输出出错 |

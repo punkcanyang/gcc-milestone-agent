@@ -54,8 +54,9 @@ const githubActionsProvider = {
             url: r.html_url,
             metadata: {
                 eventAt: r.created_at,
-                status: r.conclusion,
-                createdAt: r.created_at,
+                status: r.conclusion, workflow: r.name, event: r.event,
+                headSha: r.head_sha, completed: r.status === 'completed',
+                createdAt: r.created_at, updatedAt: r.updated_at, startedAt: r.run_started_at,
                 branch: r.head_branch,
                 runNumber: r.run_number
             }

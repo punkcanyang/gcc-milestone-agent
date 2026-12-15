@@ -19,6 +19,10 @@ pub struct LogPayload {
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationRequest {
+    pub proposal: Option<Value>,
+    pub plan: Option<Value>,
+    pub confirm_plan: Option<bool>,
+    pub plan_phase: Option<String>,
     #[serde(default)]
     pub repo: String,
     #[serde(default)]
@@ -39,6 +43,7 @@ pub struct VerificationRequest {
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationResult {
+    pub draft: Option<Value>,
     pub success: bool,
     pub summary: String,
     pub report_path: Option<String>,
@@ -87,6 +92,7 @@ pub async fn run_verification(
     if request.pipeline && request.phase.is_some() {
         return Err("Choose pipeline or a single phase".into());
     }
+    validate_proposal_request(&request)?;
     let app_dir = config::app_dir(&app_handle)?;
     let reports_dir = config::reports_dir(&app_handle)?;
     fs::create_dir_all(&reports_dir).map_err(|e| e.to_string())?;
@@ -114,7 +120,9 @@ pub async fn run_verification(
         None
     };
     let message = json!({
-        "version": 1, "pipeline": request.pipeline, "project": project, "replay": replay,
+        "version": 1, "proposal": request.proposal, "plan": request.plan,
+        "confirmPlan": request.confirm_plan, "planPhase": request.plan_phase,
+        "pipeline": request.pipeline, "project": project, "replay": replay,
         "workspace": { "reportsDir": reports_dir, "profilesDir": app_dir.join("profiles") },
         "options": { "repo": request.repo, "milestone": request.milestone, "phase": request.phase,
             "since": request.since, "until": request.until,
@@ -335,6 +343,38 @@ pub async fn delete_report(
     }
     Ok(())
 }
+fn validate_proposal_request(request: &VerificationRequest) -> Result<(), String> {
+    if request.proposal.is_none() && request.plan.is_none() {
+        if request.confirm_plan.is_some() || request.plan_phase.is_some() {
+            return Err("Missing proposal plan".into());
+        }
+        return Ok(());
+    }
+    if request.project_id.is_some()
+        || request.phase.is_some()
+        || request.pipeline
+        || request.replay_id.is_some()
+        || request.profile.is_some()
+        || request.rules_file.is_some()
+        || request.providers.is_some()
+        || request.dependency_policy.is_some()
+        || !request.repo.is_empty()
+        || !request.milestone.is_empty()
+        || (request.proposal.is_some()
+            && (request.plan.is_some()
+                || request.confirm_plan.is_some()
+                || request.plan_phase.is_some()
+                || request.since.is_some()
+                || request.until.is_some()))
+    {
+        return Err("Proposal requests cannot mix execution modes".into());
+    }
+    if request.plan.is_some() && request.confirm_plan != Some(true) {
+        return Err("Review and confirm the plan first".into());
+    }
+    Ok(())
+}
+
 fn validate_replay_request(request: &VerificationRequest) -> Result<(), String> {
     if request.pipeline
         || request.project_id.is_some()
@@ -412,6 +452,21 @@ mod tests {
         data["phaseArchive"] = json!("official.json");
         assert!(report_summary(path, &data).is_none());
         assert!(report_summary(Path::new("official.json"), &data).is_some());
+    }
+    #[test]
+    fn proposal_requires_confirmation_and_cannot_write_managed_project_runs() {
+        let mut request = VerificationRequest {
+            plan: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(validate_proposal_request(&request).is_err());
+        request.confirm_plan = Some(true);
+        assert!(validate_proposal_request(&request).is_ok());
+        request.project_id = Some(4);
+        assert!(validate_proposal_request(&request).is_err());
+        request.project_id = None;
+        request.replay_id = Some("old".into());
+        assert!(validate_proposal_request(&request).is_err());
     }
     #[test]
     fn replay_rejects_live_options_and_project_writes() {

@@ -3,6 +3,7 @@ import { cn } from "../lib/utils";
 import {
   LayoutDashboard,
   PlusCircle,
+  ClipboardCheck,
   History,
   FileText,
   Settings,
@@ -12,6 +13,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
+  { name: "提案驗收", href: "/proposal", icon: ClipboardCheck },
   { name: "New Verification", href: "/new", icon: PlusCircle },
   { name: "Profiles", href: "/profiles", icon: Sliders },
   { name: "History", href: "/history", icon: History },

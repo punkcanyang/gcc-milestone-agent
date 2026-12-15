@@ -29,6 +29,7 @@ export const EVIDENCE_TYPES = {
     ISSUE: 'issue',
     RELEASE: 'release',
     CI_RUN: 'ci_run',
+    DELIVERY_DIFF: 'delivery_diff',
     COMMUNITY_METRIC: 'community_metric',
     PACKAGE: 'package',
     URL_CHECK: 'url_check',

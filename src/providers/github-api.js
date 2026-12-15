@@ -92,6 +92,7 @@ const githubApiProvider = {
                 url: p.html_url,
                 metadata: {
                     eventAt: pullTime(p), updatedAt: p.updated_at, mergedAt: p.merged_at,
+                    number: p.number, mergeSha: p.merge_commit_sha,
                     merged: mergedState(p), draft: Boolean(p.draft), state: p.state
                 }
             })),
@@ -111,7 +112,7 @@ const githubApiProvider = {
                 url: r.html_url,
                 metadata: {
                     eventAt: r.published_at || r.created_at, publishedAt: r.published_at, createdAt: r.created_at,
-                    published: publishedState(r),
+                    published: publishedState(r), flagsKnown: typeof r.draft === 'boolean' && typeof r.prerelease === 'boolean',
                     draft: Boolean(r.draft), prerelease: Boolean(r.prerelease), tag: r.tag_name
                 }
             }))

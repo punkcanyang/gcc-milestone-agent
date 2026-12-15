@@ -14,7 +14,8 @@ import { Command } from 'commander';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { assertDistinctOutputs, executeSingle, executePipeline } from './execution.js';
+import { draftProposal, readProposal } from './proposal.js';
+import { assertDistinctOutputs, executePlan, executeSingle, executePipeline } from './execution.js';
 import { protectPhaseHistory } from './phase-reports.js';
 import { closeBrowser } from './providers/browser-runner.js';
 import { loadConfig, mergeOptions, parseConfigYaml } from './config-loader.js';
@@ -26,6 +27,11 @@ program
   .name('milestone-agent')
   .description('Milestone proof collector for GCC grant workflows')
   .option('--config <path>', 'Config file path (default: .gcc-milestone.yaml)')
+  .option('--proposal <source>', 'Import GitHub Issue/Discussion, Markdown, text or PDF. Use - for stdin')
+  .option('--plan-out <path>', 'Save an editable proposal draft to a new JSON file')
+  .option('--plan <path>', 'Verify a reviewed JSON proposal')
+  .option('--confirm-plan', 'Confirm the reviewed commitments and criteria for this run')
+  .option('--plan-phase <id>', 'Limit verification to one proposal phase')
   .option('--repo <owner/name>', 'GitHub repository, e.g. octocat/hello-world')
   .option('--milestone <text>', 'Milestone definition text')
   .option('--pipeline', 'Run configured phases in dependency order')
@@ -52,6 +58,30 @@ program
   .option('--batch <path>', 'Optional batch config file path')
   .action(async (options) => {
     try {
+      if (options.proposal || options.plan) {
+        const allowed = new Set(['semanticMode', 'llmModel', ...(options.proposal
+          ? ['proposal','planOut','repo']
+          : ['plan','confirmPlan','planPhase','since','until','out','jsonOut','htmlOut','reportsDir'])]);
+        for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Conflicting proposal option: ' + key);
+        if (options.proposal) {
+          const draft = await draftProposal(await readProposal(options.proposal), options);
+          const contents = JSON.stringify(draft, null, 2) + '\n';
+          if (!options.planOut) process.stdout.write(contents);
+          else {
+            await fs.writeFile(options.planOut, contents, { flag: 'wx', mode: 0o600 });
+            console.log(`Draft: ${options.planOut} (${draft.commitments.length} items). Review the source, repo, scope and checks before using --confirm-plan.`);
+          }
+        } else {
+          const plan = JSON.parse(await fs.readFile(options.plan, 'utf8'));
+          const result = await executePlan(plan, options, { automaticOutputs: true });
+          console.log(result.summary);
+          for (const rule of result.payload.rules) console.log(`${rule.id} [${rule.result.semantic.verdict}] ${rule.text} — ${rule.result.semantic.rationale}`);
+          console.log('Reports:', result.reportPath, result.jsonReportPath, result.htmlReportPath);
+          process.exitCode = result.exitCode;
+        }
+        return;
+      }
+      if (options.confirmPlan || options.planOut || options.planPhase) throw new Error('Missing --proposal or --plan');
       if (options.replay) {
         await assertDistinctOutputs([options, { jsonOut: options.replay }]);
         const result = await replayReport(options);

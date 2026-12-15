@@ -196,6 +196,15 @@ export default function ReportViewer() {
               {report.replayOf && <p>離線重播來源　{report.replayOf}</p>}
               <p>事件區間　{report.since || "不限"} 至 {report.until || "不限"}（含起訖）</p>
               <p>必要規則　{report.requiredStats?.passed} / {report.requiredStats?.total} 通過</p>
+              {report.config?.deliveryPlan && <>
+                <p>提案來源　{report.config.deliveryPlan.source.ref}</p>
+                <p>確認清單 SHA-256　{report.config.deliveryPlan.planHash}</p>
+                {report.evidenceBundle?.items.filter(i => i.type === "delivery_diff").map(i =>
+                  <details key={i.id}>
+                    <summary className="cursor-pointer">PR #{i.metadata?.number} · {i.metadata?.files?.length} 個檔案 · {i.metadata?.sha}</summary>
+                    <ul>{i.metadata?.files?.map(f => <li key={f.path}>[{f.kind}] {f.path} +{f.additions} −{f.deletions} {f.unavailable && "差異不完整"}</li>)}</ul>
+                  </details>)}
+              </>}
               {report.profile === "gcc-allocation" && <p>自動驗收僅檢查 PR 合併及 CI 成功，其餘八項待人工審閱。</p>}
               <details><summary>核對 SHA-256</summary><p>規則　{report.rulesHash}</p><p>證據　{report.evidenceHash}</p></details>
             </div>}
@@ -330,6 +339,14 @@ export default function ReportViewer() {
                           {rule.text}
                         </p>
                         {report.runId && <p className="text-xs">{rule.required === false ? "選填" : "必要"} · {rule.result.semantic.rationale}</p>}
+                        {rule.result.delivery && <div className="space-y-2 text-sm break-all">
+                          <blockquote className="border-l-2 pl-3">{rule.condition?.quote}</blockquote>
+                          <p>{[rule.condition?.phase, rule.condition?.amount, rule.condition?.due].filter(Boolean).join(" · ")}</p>
+                          {rule.result.explainability.map((item, i) => <div key={i}>
+                            <p>{item.snippet}</p><code className="select-all text-xs">{item.url}</code>
+                          </div>)}
+                          {rule.result.delivery.notes.map((n, i) => <p key={i}>AI 建議 · {n.note} <code className="select-all text-xs">{n.url}</code></p>)}
+                        </div>}
                         {report.evidenceBundle && <RuleEvidence report={report} rule={rule} />}
                         {rule.result.evaluation && <p className="text-xs">{rule.result.evaluation.method}：{rule.result.evaluation.status}</p>}
                       </div>

@@ -1,6 +1,35 @@
 // Types for GCC Milestone Agent
 
+export interface Commitment {
+  id: string;
+  text: string;
+  quote: string;
+  phase: string;
+  amount: string;
+  due: string;
+  pr: string;
+  path: string;
+  marker: string;
+  testPath: string;
+  testMarker: string;
+  workflow: string;
+  releaseTag: string;
+}
+
+export interface ProposalPlan {
+  version: 1;
+  project: string;
+  repo: string;
+  extraction: string;
+  source: { ref: string; text: string; kind: string; sha256: string };
+  commitments: Commitment[];
+}
+
 export interface VerificationRequest {
+  proposal?: { url?: string; text?: string; name?: string; pdf?: string };
+  plan?: ProposalPlan;
+  confirm_plan?: boolean;
+  plan_phase?: string;
   replay_id?: string;
   repo: string;
   milestone: string;
@@ -18,6 +47,7 @@ export interface VerificationRequest {
 }
 
 export interface VerificationResult {
+  draft?: ProposalPlan;
   success: boolean;
   summary: string;
   report_path?: string;
@@ -61,6 +91,7 @@ export interface SemanticVerdict {
 }
 
 export interface RuleResult {
+  delivery?: { gaps: string[]; sha?: string; pr?: number; notes: { note: string; url: string }[] };
   evidenceIds?: string[];
   consideredEvidenceIds?: string[];
   evaluation?: { method: string; status: string; model?: string };
@@ -79,6 +110,7 @@ export interface RuleResult {
 }
 
 export interface Rule {
+  condition?: Partial<Commitment> & { type: string };
   required?: boolean;
   id: string;
   text: string;
@@ -95,13 +127,16 @@ export interface ProviderBonusBreakdown {
 }
 
 export interface Report {
+  config?: { deliveryPlan?: { source: { ref: string; sha256: string }; planHash: string } };
   schemaVersion?: number;
   runId?: string;
   replayOf?: string;
   rulesHash?: string;
   evidenceHash?: string;
   requiredStats?: { passed: number; total: number };
-  evidenceBundle?: { items: { id: string; source: string; type: string; url?: string; title: string; eventAt?: string; observedAt: string }[] };
+  evidenceBundle?: { items: { id: string; source: string; type: string; url?: string; title: string;
+    metadata?: { number?: number; sha?: string; files?: { path: string; kind: string; additions: number; deletions: number; unavailable?: boolean }[] };
+    eventAt?: string; observedAt: string }[] };
   collection?: { status: "complete" | "incomplete"; providers: Record<string, string>; missingSources: string[] };
   reviewStatus?: string;
   generatedAt: string;

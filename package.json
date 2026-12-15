@@ -13,6 +13,10 @@
     "templates",
     "docs/examples/gcc-report.json",
     "docs/examples/gcc-report.md",
+    "docs/examples/proposal.md",
+    "docs/examples/proposal-plan.json",
+    "docs/examples/proposal-report.md",
+    "docs/examples/proposal-report.json",
     "LICENSE",
     "README.md",
     "README.zh-CN.quick.md",
@@ -35,6 +39,7 @@
   "dependencies": {
     "commander": "^13.1.0",
     "js-yaml": "^4.1.0",
-    "playwright": "^1.59.1"
+    "playwright": "^1.59.1",
+    "unpdf": "3.1.0"
   }
 }

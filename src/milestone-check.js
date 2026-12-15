@@ -8,6 +8,8 @@
  *   3. 計算加權分數並生成 Markdown/JSON/HTML 報告
  * 關鍵依賴：providers/（證據收集）, rule-engine.js, html-report.js
  */
+import { collectDeliveryEvidence } from './delivery-evidence.js';
+import { evaluateDelivery, reviewChanges } from './delivery.js';
 import crypto from 'node:crypto';
 import { digest, makeBundle, ruleDefinitions, sealReport, verifyReport, SCHEMA_VERSION, DECISION_VERSION } from './evidence-bundle.js';
 import { collectReportAttachments } from './report-attachments.js';
@@ -148,7 +150,7 @@ function scoreEvidence({ commits, pulls, issues, releases, rulePassRate, provide
   let status;
   if (!collectionComplete || (required && (!required.length || required.some(rule => rule.result.semantic.verdict === 'inconclusive')))) status = 'inconclusive';
   else if (required ? required.every(rule => rule.result.passed) : rulePassRate === 100) status = 'met';
-  else if (required ? required.some(rule => rule.result.passed) : rulePassRate > 0) status = 'partially_met';
+  else if (required ? required.some(rule => rule.result.passed || rule.result.delivery && rule.result.semantic.verdict === 'partially_met') : rulePassRate > 0) status = 'partially_met';
   else status = 'not_met';
 
   return { score, status, activityScore, baseScore, providerBonus: normalizedProviderBonus };
@@ -171,6 +173,24 @@ function parseProviders(providersArg) {
 function listOrNone(items) {
   if (!items.length) return '- (none)\n';
   return items.map((url) => `- ${url}\n`).join('');
+}
+
+function deliveryMarkdown(plan, rules, evidence) {
+  // 使用縮排程式碼區塊呈現原文，避免提案中的 Markdown 被解讀成外部內容。
+  const plain = value => String(value).replace(/[\r\n]+/g, ' ');
+  const changes = evidence.items.filter(i => i.type === 'delivery_diff').map(({ metadata: m, url }) =>
+    `\n- PR #${m.number} · ${url}\n` + m.files.map(f =>
+      `\n        [${f.kind}] ${plain(f.path)} +${f.additions} -${f.deletions} · ${f.unavailable ? 'unavailable' : f.lines.length + ' new lines'}`).join('')).join('\n');
+  return `\n## Proposal review\n\n    ${plain(plan.source.ref)}\n    SHA-256 ${plan.source.sha256}\n    Confirmed plan ${plan.planHash}\n${changes}\n` +
+    rules.map(({ id, condition: c, result }) => {
+      const { gaps, notes } = result.delivery;
+      const details = [c.text, 'Quote · ' + c.quote, [c.phase, c.amount, c.due].filter(Boolean).join(' · '),
+        ...gaps, ...notes.map(n => 'AI · ' + n.note + ' ' + n.url)];
+      return `\n### ${id} · ${result.semantic.verdict}\n\n` +
+        details.filter(Boolean).map(v => '    ' + plain(v) + '\n').join('') +
+        result.explainability.map(e => '\n    ' + plain(e.snippet) +
+          (/^https:\/\/github\.com\/[^\s<>]+$/.test(e.url) ? '\n\n<' + e.url + '>\n' : '')).join('') + '\n';
+    }).join('');
 }
 
 function buildRuleSection(ruleEval) {
@@ -318,7 +338,7 @@ function buildReport({
   ruleEval,
   collection,
   providerErrors,
-  communityHealthMarkdown
+  communityHealthMarkdown, proposalSection
 }) {
   // WHY: 如果有 provider 收集失敗，在報告中標記
   const required = requiredStats(ruleEval);
@@ -328,7 +348,7 @@ function buildReport({
 
   return `# Milestone Verification Report\n\n` +
     `- Repo: ${repo}\n` +
-    `- Milestone: ${milestone}\n` +
+    `- Milestone: ${proposalSection ? milestone.replace(/[\r\n]/g, " ").replace(/[<>[\]!*_`]/g, "\\$&") : milestone}\n` +
     `- Profile: ${profile || 'none'}\n` +
     `- Providers: ${providers.join(', ')}\n` +
     `- Since: ${since ?? 'N/A'}\n` +
@@ -362,7 +382,7 @@ function buildReport({
     `### Pull Requests\n${listOrNone(links.pulls)}` +
     `### Issues\n${listOrNone(links.issues)}` +
     `### Releases\n${listOrNone(links.releases)}` +
-    `\n## Rule Evaluation\n${buildRuleSection(ruleEval)}\n` +
+    (proposalSection || `\n## Rule Evaluation\n${buildRuleSection(ruleEval)}\n`) +
     communityHealthMarkdown +
     `\n## Risk Notes\n` +
     `- Semantic evaluation defaults to heuristic mode; optional LLM mode should still be human-reviewed.\n` +
@@ -443,7 +463,7 @@ function resolveProfileRulesFile(profile) {
   return found;
 }
 
-export async function runMilestoneCheck(options) {
+export async function runMilestoneCheck(options, deliveryPlan) {
   const {
     repo, milestone, since, until, rulesFile, profile, providers, twitterHandle, contractAddress,
     etherscanUrl, articleUrls, discordInvite, telegramGroup, llmModel, phase
@@ -467,6 +487,7 @@ export async function runMilestoneCheck(options) {
   const screenshotDir = path.join(path.dirname(path.resolve(options.out || 'report.md')), 'assets', runId);
   const sources = { twitterHandle, contractAddress, etherscanUrl, articleUrls, discordInvite, telegramGroup };
   const config = {
+    ...(deliveryPlan && { deliveryPlan }),
     repo, milestone, phase: phase || null, since: sinceIso, until: untilIso,
     profile: rulesFile ? null : profile || null, providers: providerNames, semanticMode,
     llmModel: semanticMode === SEMANTIC_MODE_LLM ? llmModel || DEFAULT_LLM_MODEL : null,
@@ -479,6 +500,7 @@ export async function runMilestoneCheck(options) {
       articleUrls: articleUrls ? articleUrls.split(',').map(u => u.trim()).filter(Boolean) : []
     }
   });
+  if (deliveryPlan) await collectDeliveryEvidence(raw, deliveryPlan, config);
   const images = await collectReportAttachments(raw, screenshotDir);
   const evidence = makeBundle(raw, { runId, startedAt, attachments: images.attachments });
   return evaluateRun({ options, runId, evidence, config, rules, images });
@@ -491,6 +513,7 @@ export async function replayReport(options) {
   }
   const original = JSON.parse(await fs.readFile(options.replay, 'utf8'));
   verifyReport(original);
+  if (original.config.deliveryPlan && options.rulesFile) throw new Error('Cannot replace a confirmed proposal with generic rules');
   const runId = crypto.randomUUID();
   const rules = options.rulesFile ? await loadRulesFromFile(options.rulesFile) : ruleDefinitions(original.rules);
   const config = { ...original.config };
@@ -522,10 +545,19 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   const { phase, dependencyWarnings = [], phaseJsonOut, reportsDir = 'reports', milestones } = options;
   const counts = flattenCounts(evidence.counts);
   const links = flattenLinks(evidence.links);
-  let ruleEval = evaluateMilestoneRules(milestone, evidence.items, rules, { sinceIso: since, untilIso: until });
+  const plan = config.deliveryPlan;
+  let ruleEval;
   let effectiveSemanticMode = SEMANTIC_MODE_HEURISTIC;
   let semanticWarnings = [];
-  if (semanticMode === SEMANTIC_MODE_LLM && original && !options.rulesFile) {
+  if (plan) {
+    const notes = original ? original.rules.flatMap(r => r.result.delivery.notes)
+      : semanticMode === SEMANTIC_MODE_LLM ? await reviewChanges(plan, evidence, llmModel) : [];
+    ruleEval = evaluateDelivery(plan, evidence, notes, until);
+    effectiveSemanticMode = semanticMode === SEMANTIC_MODE_LLM ? 'llm' : 'structured';
+  } else {
+    ruleEval = evaluateMilestoneRules(milestone, evidence.items, rules, { sinceIso: since, untilIso: until });
+  }
+  if (!plan && semanticMode === SEMANTIC_MODE_LLM && original && !options.rulesFile) {
     // 只帶入舊的模型註解。結構化結果與每一條規則的通過狀態重新計算。
     effectiveSemanticMode = original.semanticMode;
     semanticWarnings = original.semanticWarnings;
@@ -534,7 +566,7 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
       rule.result.evaluation = saved.evaluation;
       if (!rule.condition) rule.result.semantic = saved.semantic;
     }
-  } else if (semanticMode === SEMANTIC_MODE_LLM) {
+  } else if (!plan && semanticMode === SEMANTIC_MODE_LLM) {
     const result = await applyLlmSemanticEvaluation(ruleEval, {
       apiKey: original ? '' : process.env.OPENAI_API_KEY || '', model: llmModel, milestone
     });
@@ -586,7 +618,8 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   // 自訂 JSON 可能也在 reportsDir。只有最後發布的正式檔可作為相依依據。
   if (phaseJsonOut) payload.phaseArchive = path.basename(phaseJsonOut);
   sealReport(payload, evidence, config);
-  const report = buildReport({ ...shared, communityHealthMarkdown }) +
+  const report = buildReport({ ...shared, communityHealthMarkdown,
+    proposalSection: plan && deliveryMarkdown(plan, ruleEval.rules, evidence) }) +
     (images.attachments.length ? '\n## Visual Evidence\n' + images.attachments.map(a => `![${a.source || 'screenshot'}](${a.url})`).join('\n') : '') +
     (images.warnings.length ? '\n## Attachment Warnings\n' + images.warnings.join('\n') : '');
 
@@ -600,10 +633,11 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
     await fs.writeFile(file, data, { encoding: 'utf8', flag: original || exclusive ? 'wx' : 'w' });
   };
   const serialized = JSON.stringify(payload, null, 2);
+  const recordSnapshot = !original && collection.status === 'complete' && (!plan || status !== 'inconclusive');
   if (!original) {
     // 自訂目的地可能就是最近一次正式驗證的 JSON（含不同副檔名的連結）。
     // 即使本次後續輸出失敗，也不能讓前一期的失敗紀錄消失。
-    const snapshot = collection.status === 'complete' && snapshotPath(repo);
+    const snapshot = recordSnapshot && snapshotPath(repo);
     for (const file of [reportPath, htmlReportPath, jsonReportPath, snapshot].filter(Boolean)) {
       await protectPhaseHistory(file);
     }
@@ -611,7 +645,7 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   await write(reportPath, report);
   if (htmlReportPath) await write(htmlReportPath, renderHtmlReport(payload));
   if (jsonReportPath !== archive) await write(jsonReportPath, serialized, automaticArchive);
-  if (!original && collection.status === 'complete') await saveSnapshot(repo, { score, status, communityHealth, counts });
+  if (recordSnapshot) await saveSnapshot(repo, { score, status, communityHealth, counts });
   // 正式分期檔最後才建立，避免失敗執行放行下一期，亦不得覆寫歷史檔。
   if (archive) await write(archive, serialized, true);
 

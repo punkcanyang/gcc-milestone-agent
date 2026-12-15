@@ -368,6 +368,14 @@ export function renderHtmlReport(payload) {
     </ul>
   </div>
 
+  ${payload.config?.deliveryPlan ? sectionTitle('Proposal review') + `<div class="card" style="overflow-wrap:anywhere">
+    <strong>${esc(payload.config.deliveryPlan.source.ref)}</strong>
+    <p>Source SHA-256 · ${esc(payload.config.deliveryPlan.source.sha256)}</p>
+    <p>Confirmed plan · ${esc(payload.config.deliveryPlan.planHash)}</p>
+    <p>Review the linked lines and tests. A technical match still needs a reviewer.</p>
+    ${payload.evidenceBundle.items.filter(i => i.type === 'delivery_diff').map(i => `<details>
+      <summary>PR #${esc(i.metadata.number)} · ${esc(i.metadata.sha)} · ${i.metadata.files.length} files</summary>
+      <ul>${i.metadata.files.map(f => `<li>[${esc(f.kind)}] ${esc(f.path)} +${esc(f.additions)} −${esc(f.deletions)} · ${f.unavailable ? 'unavailable' : f.lines.length + ' new lines'}</li>`).join('')}</ul></details>`).join('')}</div>` : ''}
   ${sectionTitle('Rule Evaluation')}
   <div class="card print-hidden">
     <label for="ruleVerdictFilter"><strong>Semantic verdict:</strong></label>
@@ -388,6 +396,9 @@ export function renderHtmlReport(payload) {
     <div class="card rule-card" data-semantic="${esc(r.result?.semantic?.verdict || 'n/a')}" data-source="${esc(r.source || '')}">
       <div><strong>${esc(r.id)}</strong> - ${esc(r.text)}</div>
       ${payload.runId ? `<div style="overflow-wrap:anywhere">${r.required === false ? 'Optional' : 'Required'} · Evidence IDs (sample): ${esc((r.result.evidenceIds || []).slice(0, 3).join(', ') || 'none')}</div>` : ''}
+      ${r.result?.delivery ? `<blockquote>${esc(r.condition.quote)}</blockquote>
+        <p>${[r.condition.phase, r.condition.amount, r.condition.due].filter(Boolean).map(esc).join(' · ')}</p>
+        ${r.result.delivery.notes.map(n => `<p>AI · ${esc(n.note)} ${listLinks([n.url])}</p>`).join('')}` : ''}
       <div>Evaluation: ${esc(r.result?.evaluation?.method || r.result?.semantic?.method || 'keyword')} / ${esc(r.result?.evaluation?.status || 'complete')}</div>
       <div>Rule passed: <code>${esc((r.result?.passed ?? r.result?.matched) ? 'yes' : 'no')}</code></div>
       <div>Keyword matched: <code>${esc((r.result?.keywordMatched ?? r.result?.matched) ? 'yes' : 'no')}</code></div>
@@ -395,7 +406,7 @@ export function renderHtmlReport(payload) {
       <div>Coverage: semantic <code>${esc(r.result?.semantic?.semanticCoverage ?? 'n/a')}%</code> / keyword <code>${esc(r.result?.semantic?.keywordCoverage ?? 'n/a')}%</code> / source diversity <code>${esc(r.result?.semantic?.sourceDiversity ?? 'n/a')}</code></div>
       <div>${esc(r.result?.semantic?.rationale || '')}</div>
       <div><strong>Explainability</strong></div>
-      ${listExplainability((r.result?.explainability || []).slice(0, 3))}
+      ${listExplainability(r.result?.delivery ? r.result.explainability : (r.result?.explainability || []).slice(0, 3))}
       ${listLinks((r.result?.semantic?.citedUrls || r.result?.sampleLinks?.map((x) => x.url) || []).slice(0, 3))}
     </div>
   `).join('')}

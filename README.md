@@ -1,22 +1,19 @@
 # GCC Milestone Agent
 
-Check a grant milestone against repository activity and other public evidence. The CLI and desktop app link each decision to its evidence, then save a report you can replay offline.
+Turn a grant proposal into a checklist. Trace each promise to changed lines, tests, CI and releases on GitHub. Save the evidence and replay the review offline with the CLI or desktop app.
 
-[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Sample report](docs/examples/gcc-report.md) · [Rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-verification.md)
+[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-de.md)
 
-## What passed?
+## Did the team deliver both features?
 
-In the [sample run](docs/examples/gcc-report.json), a merged pull request and a successful CI run satisfied both required checks. Eight other prompts still need a reviewer.
+A [sample proposal](docs/examples/proposal.md) promises PDF export and full-text search. A reviewer [defines the checks](docs/examples/proposal-plan.json). The simulated repository has a merged PR and green CI.
 
-```text
-Result             met
-Required checks    2/2
-All rules          2/10
-Reference score    21/100
-Human review       not_reviewed
-```
+| Promise | Evidence in PR #7 | Result |
+| --- | --- | --- |
+| Export PDF | `exportPdf`, a matching test, CI on the merge SHA and release `v1.0.0` | `met` |
+| Search reports | No change to `src/search.ts` | `not_met` |
 
-**The required checks determine the result.** A high activity score cannot compensate for missing evidence. The tool leaves approval and funding decisions to reviewers.
+**One of two promises matched.** The [report](docs/examples/proposal-report.md) returns `partially_met`. Reviewers still decide whether the implementation meets the grant terms.
 
 ## Try it offline
 
@@ -24,15 +21,52 @@ From a checkout with Node.js 18 or newer, install the dependencies. CI uses Node
 
 ```sh
 npm ci
-node src/cli.js --replay docs/examples/gcc-report.json \
+node src/cli.js --replay docs/examples/proposal-report.json \
   --out review.md --json-out review.json --html-out review.html
 ```
 
-Open `review.html` to inspect the rules or `review.md` to read the summary. The example uses simulated evidence for `qa/repo`. Replay runs locally without credentials. Use fresh output paths when repeating it, or omit the output flags to generate unique Markdown and JSON files.
+Open `review.html` to inspect the citations and gaps. The sample uses synthetic GitHub data, so its links illustrate the format. Replay needs no credentials. Give each replay fresh paths or omit output flags for automatic Markdown and JSON names.
+
+## Review a proposal
+
+**1. Import.** In the desktop app, choose **提案驗收**. For the CLI, start with a text file, Markdown, a PDF with selectable text, a GitHub Issue or Discussion URL, or `-` for stdin. Discussions require a GitHub token.
+
+```sh
+node src/cli.js --proposal docs/examples/proposal.md --plan-out draft.json
+```
+
+**2. Check the draft.** Verify the implementation repository, source excerpts, missing promises, phases, amounts and dates. Keep `source` intact. Fill in the criteria for each commitment using the [worked example](docs/examples/proposal-plan.json).
+
+| Fields | What to enter |
+| --- | --- |
+| `path`, `marker` | Exact repository path and case-sensitive text on a newly added line. Text documentation can use these two fields alone. |
+| `testPath`, `testMarker`, `workflow` | For code, identify a test added in the same merge and the name of a successful push workflow on that SHA. |
+| `pr`, `releaseTag` | Optionally restrict to a PR number or require a published stable release containing the merge. |
+| `phase`, `due`, `amount` | Phase ID, inclusive UTC deadline in `YYYY-MM-DD` and the original amount. Amounts are for review only. |
+
+**3. Confirm and collect.** Use a reviewed plan pointing to a real repository. The sample repository `qa/demo` is fictional. Omit `--plan-phase` to check all commitments.
+
+```sh
+node src/cli.js --plan draft.json --confirm-plan --plan-phase M1 \
+  --since 2026-10-01 --reports-dir reports
+```
+
+The command writes Markdown, JSON and HTML. Review the lines and test assertions yourself. A match establishes the presence of the requested evidence. The tool never runs submitted code or proves that CI exercised a particular test. A rebase with several commits may leave earlier changes outside the final commit diff.
+
+<details>
+<summary>Limits, privacy and optional AI</summary>
+
+- Local parsing recognizes headings, lists and simple tables. Check the draft for omissions. Limits are 8 MiB per input file, 100 text PDF pages, 120,000 characters and 50 commitments. Scans require a transcript.
+- Use markers of at least three characters. Missing criteria or incomplete collection can produce `inconclusive`. Narrow the window or pin PRs if a review exceeds 20 merges, 100 files per merge, 2 MiB of normalized changes or 40 release comparisons.
+- The earlier of `due` (end of day UTC) and `--until` applies. CI uses the completed run’s last update as a conservative bound. The release comparison records the tag target observed during collection. A moved tag can obscure its original target.
+- Drafts contain the full source. JSON evidence can contain private code. Protect both. Each use of `--semantic-mode llm` opts into sending the proposal during import or commitments and up to 160 sampled lines during review to OpenAI. This requires `OPENAI_API_KEY` and may incur charges. Suggestions cannot change a verdict. Replay reuses saved notes.
+- Proposal mode has its own confirmation step. It does not load YAML, combine with profiles or issue phase approvals for a pipeline.
+
+</details>
 
 ## Verify a repository
 
-Replace `owner/name` and the dates with the repository and review period you need.
+For a repository-wide activity check, use the GCC profile. In the [profile example](docs/examples/gcc-report.md), both required checks pass, eight prompts remain for review and the reference score is 21/100. Replace `owner/name` and the dates for a live check.
 
 ```sh
 node src/cli.js --repo owner/name --milestone "October delivery" \
@@ -50,8 +84,8 @@ Both bounds are inclusive. A date means midnight UTC at the **start** of that da
 | JSON `status` | Exit | Meaning |
 | --- | --- | --- |
 | `met` | 0 | All required checks passed. |
-| `partially_met` | 0 | Some required checks passed. |
-| `not_met` | 0 | No required check passed. |
+| `partially_met` | 0 | Some checks passed or a delivery has partial evidence. |
+| `not_met` | 0 | No required check passed or showed partial delivery. |
 | `inconclusive` | 2 | A required check is unresolved, no required checks exist, or collection is incomplete. |
 | Execution error | 1 | Configuration, dependency or output failed. |
 
@@ -152,7 +186,7 @@ Pass a comma-separated list with `--providers`. Run `node src/cli.js --help` for
 
 Set credentials through the environment. Use `GITHUB_TOKEN` or `GH_TOKEN` for authenticated GitHub requests and `ETHERSCAN_API_KEY` for contract checks. Browser providers require `npx playwright install chromium`. Public HTTP(S) and GET/HEAD restrictions can prevent collection from authenticated or interactive sites.
 
-`OPENAI_API_KEY` enables optional Twitter image analysis and `--semantic-mode llm` for text rules. These features may send evidence to an external model and incur charges. Use `--llm-model` to select a model. Missing credentials, model errors and the 30-rule limit produce `llm_incomplete`. Text suggestions require human review. Structured-only rule sets make no semantic model calls.
+`OPENAI_API_KEY` enables optional Twitter image analysis and `--semantic-mode llm` for text rules. These features may send evidence to an external model and incur charges. Use `--llm-model` to select a model. Missing credentials, model errors and the 30-rule limit produce `llm_incomplete`. Text suggestions require human review. For YAML rules, structured-only sets make no semantic model calls.
 
 ## Desktop app
 
@@ -177,7 +211,7 @@ npm test --prefix frontend
 cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
 ```
 
-The CLI package excludes the desktop app. See the [regression and review record](docs/reviews/2026-12-15-verification.md) for the scope of the local verification.
+The CLI package excludes the desktop app. See [proposal tests and review](docs/reviews/2026-12-15-de.md) and [earlier verification fixes](docs/reviews/2026-12-15-verification.md).
 
 ## Sponsor and license
 

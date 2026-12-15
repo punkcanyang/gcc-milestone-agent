@@ -1,8 +1,8 @@
 # GCC Milestone Agent 快速上手
 
-把项目交付要求写成规则，检查代码仓库和其他公开来源，生成带证据链接的报告。最终审批由评审人完成。
+导入申请书，逐项核对代码、测试、CI 和正式版本，生成带证据链接的报告。最终审批由评审人完成。
 
-[详细指南](README.zh-CN.full.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md)
+[详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
 
 ## 先看一份报告
 
@@ -10,11 +10,27 @@
 
 ```sh
 npm ci
-node src/cli.js --replay docs/examples/gcc-report.json \
+node src/cli.js --replay docs/examples/proposal-report.json \
   --out review.md --json-out review.json --html-out review.html
 ```
 
-打开 `review.html` 查看每条规则的证据。示例使用模拟数据，两项必要条件都通过，因此结果为 `met`。其余八项待人工审查，所以全部规则的通过率是 20%。参考分数 21/100 不影响技术结论。再次重放时请换新文件名，或省略输出参数自动命名。
+打开 `review.html`。[模拟申请书](docs/examples/proposal.md)承诺导出 PDF 和全文搜索。PR #7 有 PDF 实现、测试、同一提交的 CI 和正式版本。找不到搜索功能的交付文件，因此只通过一项，总结果为 `partially_met`。再次重放请换新文件名。
+
+## 用自己的申请书
+
+桌面版选择「提案驗收」，粘贴内容或上传文件。也可以用命令行创建草稿。
+
+```sh
+node src/cli.js --proposal proposal.md --plan-out draft.json
+```
+
+参照[已填好的清单](docs/examples/proposal-plan.json)，核对原文、仓库和每期的金额与期限，填写代码与测试路径、新增内容和 CI 名称。确认后运行下方命令，省略 `--plan-phase M1` 可以检查所有期别。
+
+```sh
+node src/cli.js --plan draft.json --confirm-plan --plan-phase M1
+```
+
+默认在本机解析。报告保存在 `reports/`，可能包含私有代码。通过表示找到了指定证据，仍需人工检查功能与测试质量。
 
 ## 检查自己的项目
 

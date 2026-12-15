@@ -4,21 +4,40 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { replayReport } from './milestone-check.js';
 import { desktopConfiguration } from './desktop-contract.js';
-import { executeSingle, executePipeline } from './execution.js';
+import { draftProposal, proposalInput } from './proposal.js';
+import { executePlan, executeSingle, executePipeline } from './execution.js';
 import { closeBrowser } from './providers/browser-runner.js';
 
 const emit = event => process.stdout.write(JSON.stringify(event) + '\n');
 console.log = (...args) => emit({ event: 'log', line: args.join(' ') });
 try {
   const chunks = []; let size = 0;
-  for await (const chunk of process.stdin) { size += chunk.length; if (size > 1024 * 1024) throw new Error('Desktop request too large'); chunks.push(chunk); }
+  for await (const chunk of process.stdin) { size += chunk.length; if (size > 12 * 1024 * 1024) throw new Error('Desktop request too large'); chunks.push(chunk); }
   const request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (request.proposal == null && size > 1024 * 1024) throw new Error('Desktop request too large');
   const { config, overrides } = desktopConfiguration(request, request.workspace);
   const resultEvent = result => {
     emit({ event: 'result', result: { success: true, summary: result.summary, report_path: result.reportPath, json_path: result.jsonReportPath, html_path: result.htmlReportPath, phase_id: result.payload.phase?.id || null, status: result.payload.status, exit_code: result.exitCode } });
     if (result.exitCode) process.exitCode = result.exitCode;
   };
-  if (request.replay != null) {
+  if (request.proposal != null || request.plan != null) {
+    if (request.replay != null || request.pipeline || request.project ||
+        Object.keys(overrides).some(k => !['since', 'until', 'semanticMode'].includes(k))) {
+      throw new Error('Proposal requests cannot mix execution modes');
+    }
+    if (request.proposal != null) {
+      if (request.plan != null || request.confirmPlan != null || request.planPhase != null || overrides.since || overrides.until) {
+        throw new Error('Import and verification are separate steps');
+      }
+      const { url, text, pdf, name } = request.proposal;
+      const source = await proposalInput({ url, text, name, pdf: pdf == null ? undefined : Buffer.from(pdf, 'base64') });
+      const draft = await draftProposal(source, overrides);
+      emit({ event: 'result', result: { success: true, draft, summary: 'Draft ready for review' } });
+    } else {
+      resultEvent(await executePlan(request.plan, { ...overrides, reportsDir: config.reportsDir,
+        confirmPlan: request.confirmPlan, planPhase: request.planPhase }, { automaticOutputs: true }));
+    }
+  } else if (request.replay != null) {
     if (request.pipeline || request.project || Object.keys(overrides).length) throw new Error('Replay only accepts a report ID');
     const base = path.join(config.reportsDir, 'replay-' + crypto.randomUUID());
     resultEvent(await replayReport({ replay: request.replay, out: base + '.md', jsonOut: base + '.json', htmlOut: base + '.html' }));

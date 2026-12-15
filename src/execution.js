@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import { resolveOptions } from './config-loader.js';
 import { validateMilestones } from './phase-config.js';
 import { detectDependencyWarnings, resolvePhaseOutputPaths, formatPhaseTimestamp } from './phase-reports.js';
+import { confirmPlan } from './proposal.js';
 import { snapshotPath } from './snapshot-store.js';
 import { runMilestoneCheck } from './milestone-check.js';
 
@@ -108,6 +109,17 @@ export async function prepareExecution(overrides, config = {}, { cwd = process.c
   } else options.out ||= path.resolve(cwd, 'report.md');
   await assertDistinctOutputs([options]);
   return options;
+}
+
+export async function executePlan(plan, options, context) {
+  const confirmed = confirmPlan(plan, options);
+  const { since, until, semanticMode, llmModel, out, htmlOut, jsonOut, reportsDir } = options;
+  const run = await prepareExecution({
+    repo: confirmed.repo, milestone: [confirmed.project, confirmed.phase].filter(Boolean).join(' · '),
+    providers: 'github-api,github-actions', since, until, semanticMode, llmModel, out, htmlOut, jsonOut, reportsDir
+  }, {}, context);
+  if (options.plan) await assertDistinctOutputs([run, { jsonOut: options.plan }]);
+  return runMilestoneCheck(run, confirmed);
 }
 
 export async function executeSingle(overrides, config, context) {
