@@ -1,13 +1,20 @@
 // Types for GCC Milestone Agent
 
 export interface VerificationRequest {
+  replay_id?: string;
   repo: string;
   milestone: string;
   since?: string;
+  until?: string;
   profile?: string;
   rules_file?: string;
   providers?: string;
   output_dir?: string;
+  project_id?: number;
+  phase?: string;
+  pipeline?: boolean;
+  dependency_policy?: "warn" | "require-met";
+  semantic_mode?: "heuristic" | "llm";
 }
 
 export interface VerificationResult {
@@ -17,6 +24,9 @@ export interface VerificationResult {
   json_path?: string;
   html_path?: string;
   error?: string;
+  status?: string;
+  phase_id?: string;
+  runs?: VerificationResult[];
 }
 
 export interface ReportSummary {
@@ -24,7 +34,7 @@ export interface ReportSummary {
   repo: string;
   milestone: string;
   score: number;
-  status: "met" | "partially_met" | "not_met";
+  status: "met" | "partially_met" | "not_met" | "inconclusive";
   date: string;
   report_path: string;
   json_path?: string;
@@ -39,7 +49,7 @@ export interface EvidenceCounts {
 }
 
 export interface SemanticVerdict {
-  verdict: "met" | "partially_met" | "not_met";
+  verdict: "met" | "partially_met" | "not_met" | "inconclusive";
   confidence: number;
   rationale: string;
   semanticCoverage: number;
@@ -48,6 +58,9 @@ export interface SemanticVerdict {
 }
 
 export interface RuleResult {
+  evidenceIds?: string[];
+  consideredEvidenceIds?: string[];
+  evaluation?: { method: string; status: string; model?: string };
   matched: boolean;
   keywordMatched?: boolean;
   passed?: boolean;
@@ -63,6 +76,7 @@ export interface RuleResult {
 }
 
 export interface Rule {
+  required?: boolean;
   id: string;
   text: string;
   source?: string;
@@ -78,18 +92,30 @@ export interface ProviderBonusBreakdown {
 }
 
 export interface Report {
+  schemaVersion?: number;
+  runId?: string;
+  replayOf?: string;
+  rulesHash?: string;
+  evidenceHash?: string;
+  requiredStats?: { passed: number; total: number };
+  evidenceBundle?: { items: { id: string; source: string; type: string; url?: string; title: string; eventAt?: string; observedAt: string }[] };
+  collection?: { status: "complete" | "incomplete"; providers: Record<string, string>; missingSources: string[] };
+  reviewStatus?: string;
   generatedAt: string;
   repo: string;
   milestone: string;
   profile?: string;
   providers: string[];
   since?: string;
-  status: "met" | "partially_met" | "not_met";
+  until?: string;
+  status: "met" | "partially_met" | "not_met" | "inconclusive";
   score: number;
   activityScore: number;
   baseScore: number;
   providerBonus: number;
   providerBonusBreakdown: ProviderBonusBreakdown;
+  attachments?: { id: string; url: string; source?: string }[];
+  attachmentWarnings?: string[];
   semanticMode: string;
   semanticWarnings: string[];
   rulePassRate: number;
@@ -109,6 +135,8 @@ export interface Report {
 export interface AppConfig {
   reports_dir: string;
   github_token?: string;
+  token_configured?: boolean;
+  clear_github_token?: boolean;
 }
 
 export interface Project {
@@ -139,7 +167,7 @@ export interface VerificationRun {
   id?: number;
   project_id: number;
   phase_id?: string;
-  status: "met" | "partially_met" | "not_met" | "failed";
+  status: "met" | "partially_met" | "not_met" | "inconclusive" | "failed";
   score: number;
   rule_pass_rate: number;
   commits_count: number;
@@ -157,6 +185,8 @@ export interface VerificationRun {
 }
 
 export interface ProfileRule {
+  required?: boolean;
+  condition?: Record<string, unknown>;
   id: string;
   text: string;
   keywords: string[];

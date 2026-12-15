@@ -9,7 +9,7 @@
  * 設計說明：使用純字串模板生成，無外部模板引擎依賴
  */
 
-// WHY: 分數對應的顏色閾值，與 milestone-check.js 的 THRESHOLD_MET/THRESHOLD_PARTIAL 保持語義一致
+// 參考分數沿用既有色階；完成判定由 status 表示，不由色階推導。
 const COLOR_MET = '#16a34a';       // 綠色 — 達標
 const COLOR_PARTIAL = '#d97706';   // 橙色 — 部分達標
 const COLOR_NOT_MET = '#dc2626';   // 紅色 — 未達標
@@ -70,7 +70,7 @@ function meterRow(label, value, color) {
 
 function renderDashboard(payload) {
   const rules = payload.rules || [];
-  const verdictCounts = { met: 0, partially_met: 0, not_met: 0 };
+  const verdictCounts = { met: 0, partially_met: 0, not_met: 0, inconclusive: 0 };
   for (const r of rules) {
     const verdict = r?.result?.semantic?.verdict;
     if (verdict in verdictCounts) verdictCounts[verdict] += 1;
@@ -83,7 +83,7 @@ function renderDashboard(payload) {
 
   return `
     <div class="card" id="dashboardSection">
-      ${meterRow('Overall Score', payload.score, '#2563eb')}
+      ${meterRow('Reference Score (not completion)', payload.score, '#2563eb')}
       ${meterRow('Activity Score', payload.activityScore, '#0ea5e9')}
       ${meterRow('Rule Pass Rate', payload.rulePassRate, '#16a34a')}
       ${meterRow('Provider Bonus Utilization', bonusPct, '#d97706')}
@@ -91,6 +91,7 @@ function renderDashboard(payload) {
       ${meterRow('Rules: met', metRate, '#16a34a')}
       ${meterRow('Rules: partially_met', partialRate, '#d97706')}
       ${meterRow('Rules: not_met', notMetRate, '#dc2626')}
+      ${meterRow('Rules: inconclusive', Math.round(verdictCounts.inconclusive / totalRules * 100), '#64748b')}
     </div>
   `;
 }
@@ -122,17 +123,13 @@ function renderCommunityHealth(payload) {
 }
 
 function renderAttachments(payload) {
-  const meta = payload.providerMeta || {};
-  const attachments = [];
-  for (const provider of Object.values(meta)) {
-    if (provider && Array.isArray(provider.attachments)) {
-      attachments.push(...provider.attachments);
-    }
-  }
-  if (!attachments.length) return '';
+  const attachments = (payload.attachments || []).filter(a => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a.url));
+  const warnings = (payload.attachmentWarnings || []).map(w => `<p>${esc(w)}</p>`).join('');
+  if (!attachments.length) return warnings;
 
   return `
     ${sectionTitle('Visual Evidence (Screenshots)')}
+    ${warnings}
     <div class="grid">
       ${attachments.map(att => `
         <div class="card" style="text-align:center;">
@@ -223,7 +220,7 @@ function renderComparison(payload) {
   };
 
   const metrics = [
-    { label: 'Overall Score', val: item => item.score !== null ? `${esc(item.score)}/100` : 'N/A', delta: item => formatDelta(item.deltas?.score) },
+    { label: 'Reference Score (not completion)', val: item => item.score !== null ? `${esc(item.score)}/100` : 'N/A', delta: item => formatDelta(item.deltas?.score) },
     { label: 'Rule Pass Rate', val: item => item.rulePassRate !== null ? `${esc(item.rulePassRate)}%` : 'N/A', delta: item => formatDelta(item.deltas?.rulePassRate, true) },
     { label: 'Commits', val: item => item.counts?.commits !== undefined && item.counts?.commits !== null ? esc(item.counts.commits) : '-', delta: item => formatDelta(item.deltas?.counts?.commits) },
     { label: 'Pull Requests', val: item => item.counts?.pulls !== undefined && item.counts?.pulls !== null ? esc(item.counts.pulls) : '-', delta: item => formatDelta(item.deltas?.counts?.pulls) },
@@ -305,6 +302,7 @@ export function renderHtmlReport(payload) {
     .timeline-badge{position:relative;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;color:#fff;z-index:2;box-shadow:0 4px 6px -1px rgba(0,0,0,0.1)}
     .timeline-badge.met{background-color:#16a34a}
     .timeline-badge.partially_met{background-color:#d97706}
+    .timeline-badge.inconclusive{background-color:#64748b}
     .timeline-badge.not_met{background-color:#dc2626}
     .timeline-badge.pending{background-color:#9ca3af;color:#f3f4f6}
     .timeline-badge.current{outline:4px solid #3b82f6;animation:timeline-pulse 2s infinite}
@@ -333,18 +331,25 @@ export function renderHtmlReport(payload) {
     <div><strong>Milestone:</strong> ${esc(payload.milestone)}</div>
     <div><strong>Profile:</strong> ${esc(payload.profile || 'none')}</div>
     <div><strong>Generated:</strong> ${esc(payload.generatedAt)}</div>
+    ${payload.runId ? `<div><strong>Run ID:</strong> ${esc(payload.runId)}</div>
+    <div>Event window (inclusive): ${esc(payload.since || 'unbounded')} – ${esc(payload.until || 'unbounded')}</div>
+    <div>Required checks passed: ${esc(payload.requiredStats?.passed)} / ${esc(payload.requiredStats?.total)}</div>
+    ${payload.profile === 'gcc-allocation' ? '<p>Automatic checks cover a merged PR and successful CI only. Review the other eight prompts before allocation.</p>' : ''}
+    ${payload.replayOf ? `<div>Offline replay of ${esc(payload.replayOf)}</div>` : ''}
+    <details style="overflow-wrap:anywhere"><summary>SHA-256</summary>Rules: ${esc(payload.rulesHash)}<br>Evidence: ${esc(payload.evidenceHash)}</details>` : ''}
   </div>
   ${renderPhaseInfo(payload)}
   ${renderTimeline(payload)}
   ${renderComparison(payload)}
 
   <div class="grid">
-    <div class="card"><div class="badge">Status</div><h3>${esc(payload.status)}</h3></div>
-    <div class="card"><div class="badge">Score</div><h3 style="color:${scoreColor}">${esc(payload.score)}/100</h3></div>
+    <div class="card"><div class="badge">Status</div><h3>${esc(payload.status)}</h3>${(payload.providerErrors || []).map(error => `<p>${esc(error.provider)}: ${esc(error.message)}</p>`).join('')}<p>Collection: ${esc(payload.collection?.status || "legacy report")}</p><p>Missing sources: ${esc(payload.collection?.missingSources?.join(", ") || "none")}</p><p>Human review: ${esc(payload.reviewStatus || "not recorded")}</p></div>
+    <div class="card"><div class="badge">Reference Score (not completion)</div><h3 style="color:${scoreColor}">${esc(payload.score)}/100</h3></div>
     <div class="card"><div class="badge">Activity</div><h3>${esc(payload.activityScore)}/100</h3></div>
     <div class="card"><div class="badge">Rule pass</div><h3>${esc(payload.rulePassRate)}%</h3></div>
   </div>
 
+  <div class="card"><strong>Semantic mode:</strong> ${esc(payload.semanticMode || 'not recorded')}${(payload.semanticWarnings || []).map(w => `<p>${esc(w)}</p>`).join('')}</div>
   ${sectionTitle('Reviewer Dashboard')}
   ${renderDashboard(payload)}
 
@@ -371,6 +376,7 @@ export function renderHtmlReport(payload) {
       <option value="met">met</option>
       <option value="partially_met">partially_met</option>
       <option value="not_met">not_met</option>
+      <option value="inconclusive">inconclusive</option>
     </select>
     <label for="ruleSourceFilter" style="margin-left:12px;"><strong>Source:</strong></label>
     <select id="ruleSourceFilter" onchange="applyRuleFilters()">
@@ -381,6 +387,8 @@ export function renderHtmlReport(payload) {
   ${rules.map((r) => `
     <div class="card rule-card" data-semantic="${esc(r.result?.semantic?.verdict || 'n/a')}" data-source="${esc(r.source || '')}">
       <div><strong>${esc(r.id)}</strong> - ${esc(r.text)}</div>
+      ${payload.runId ? `<div style="overflow-wrap:anywhere">${r.required === false ? 'Optional' : 'Required'} · Evidence IDs (sample): ${esc((r.result.evidenceIds || []).slice(0, 3).join(', ') || 'none')}</div>` : ''}
+      <div>Evaluation: ${esc(r.result?.evaluation?.method || r.result?.semantic?.method || 'keyword')} / ${esc(r.result?.evaluation?.status || 'complete')}</div>
       <div>Rule passed: <code>${esc((r.result?.passed ?? r.result?.matched) ? 'yes' : 'no')}</code></div>
       <div>Keyword matched: <code>${esc((r.result?.keywordMatched ?? r.result?.matched) ? 'yes' : 'no')}</code></div>
       <div>Semantic: <code>${esc(r.result?.semantic?.verdict || 'n/a')}</code> / confidence <code>${esc(r.result?.semantic?.confidence ?? 'n/a')}</code></div>
@@ -425,10 +433,10 @@ export function renderBatchDashboardHtml(payload) {
   const metCount = projects.filter((p) => p.status === 'met').length;
   const metRate = totalProjects ? Math.round((metCount / totalProjects) * 100) : 0;
 
-  const successCount = projects.filter((p) => p.status !== 'failed').length;
+  const successCount = projects.filter((p) => !['failed', 'inconclusive'].includes(p.status)).length;
   const successRate = totalProjects ? Math.round((successCount / totalProjects) * 100) : 0;
 
-  const successProjects = projects.filter((p) => p.status !== 'failed');
+  const successProjects = projects.filter((p) => !['failed', 'inconclusive'].includes(p.status));
   const avgScore = successProjects.length
     ? Math.round(successProjects.reduce((sum, p) => sum + (p.score || 0), 0) / successProjects.length)
     : 0;
@@ -640,6 +648,7 @@ export function renderBatchDashboardHtml(payload) {
       color: #fbbf24;
       border: 1px solid rgba(245, 158, 11, 0.3);
     }
+    .badge-inconclusive { background: #475569; color: white; }
     .badge-not_met {
       background: rgba(239, 68, 68, 0.15);
       color: #f87171;
@@ -704,6 +713,7 @@ export function renderBatchDashboardHtml(payload) {
     <header>
       <h1>GCC Milestone Verification Dashboard</h1>
       <p class="subtitle">Aggregation report compiled at ${esc(generatedAt)}</p>
+      <p>Complete: ${esc(successCount)} · Inconclusive: ${esc(projects.filter(p => p.status === "inconclusive").length)} · Failed: ${esc(projects.filter(p => p.status === "failed").length)}</p>
     </header>
 
     <div class="kpis">
@@ -732,6 +742,7 @@ export function renderBatchDashboardHtml(payload) {
         <option value="met">Met</option>
         <option value="partially_met">Partially Met</option>
         <option value="not_met">Not Met</option>
+        <option value="inconclusive">Inconclusive</option>
         <option value="failed">Failed</option>
       </select>
     </div>

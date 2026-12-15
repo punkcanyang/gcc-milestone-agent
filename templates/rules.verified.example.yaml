@@ -1,0 +1,23 @@
+# 階段 A：結構化驗收條件範例。每條預設 required: true。
+# 執行：milestone-agent --repo owner/name --milestone "正式發布" \
+#   --rules-file templates/rules.verified.example.yaml \
+#   --providers github-api,github-actions --since 2026-10-01
+rules:
+  - id: RELEASE
+    text: 已發布至少一個非草稿、非預發行版本
+    condition:
+      type: release.exists
+  - id: MERGED
+    text: 至少一個 PR 已合併
+    condition:
+      type: pull.merged
+  - id: CI
+    text: 至少一次 CI 執行成功
+    condition:
+      type: ci.success
+  - id: DOCS_REVIEW
+    text: 文件是否足以讓使用者開始操作（供人工審閱）
+    keywords: [documentation, docs, 文件]
+    required: false
+# 可另加：source: discord-api + condition: { type: metric.gte, field: memberCount, value: 1000 }
+# 數值代表當前觀測值；事件型條件以 --since 過濾交付日期。

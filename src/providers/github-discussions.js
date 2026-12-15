@@ -8,7 +8,8 @@
  *   3. 生成社區討論健康度的 EvidenceItem
  */
 import assert from 'node:assert';
-import { EVIDENCE_TYPES, PROVIDER_SOURCES, fetchWithRetry } from './types.js';
+import { EVIDENCE_TYPES, PROVIDER_SOURCES, makeTimeFilter } from './types.js';
+import { collectPages, paginationMetadata, selectEvents } from './github-pagination.js';
 
 const GITHUB_GRAPHQL = 'https://api.github.com/graphql';
 
@@ -29,13 +30,16 @@ const MAX_TOP_PARTICIPANTS = 10;
  *
  * @param {string} owner - repo owner
  * @param {string} name - repo name
+ * @param {string|null} [cursor] - 上一頁的 endCursor
  * @returns {string} - GraphQL query
  */
-function buildDiscussionsQuery(owner, name) {
+function buildDiscussionsQuery(owner, name, cursor = null) {
+    const after = cursor ? `, after: ${JSON.stringify(cursor)}` : '';
     return `
     query {
-      repository(owner: "${owner}", name: "${name}") {
-        discussions(first: ${DISCUSSIONS_PER_PAGE}, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+        discussions(first: ${DISCUSSIONS_PER_PAGE}, orderBy: {field: UPDATED_AT, direction: DESC}${after}) {
+          pageInfo { hasNextPage endCursor }
           totalCount
           nodes {
             title
@@ -100,33 +104,6 @@ function extractTopParticipants(discussions) {
 }
 
 /**
- * WHY: 執行 GraphQL 請求
- * GitHub GraphQL API 需要 POST 請求，與 REST API 的 GET 不同
- *
- * @param {string} query - GraphQL query string
- * @param {string|null} token - GitHub PAT
- * @returns {Promise<any>} - GraphQL response data
- */
-async function executeGraphQL(query, token) {
-    const headers = {
-        'Content-Type': 'application/json',
-        'User-Agent': 'gcc-milestone-agent'
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-
-    const response = await fetchWithRetry(GITHUB_GRAPHQL, {
-        headers,
-        // WHY: fetchWithRetry 預設用 GET，但 GraphQL 需要 POST
-        // 這裡我們直接用 fetch 來處理 POST
-    });
-
-    // WHY: fetchWithRetry 不支援 POST body，改用原生 fetch + 手動重試
-    return response;
-}
-
-/**
  * WHY: 用原生 fetch 發送 GraphQL POST 請求，帶基本重試邏輯
  *
  * @param {string} query - GraphQL query string
@@ -148,7 +125,8 @@ async function graphqlFetch(query, token, retries = 2) {
             const res = await fetch(GITHUB_GRAPHQL, {
                 method: 'POST',
                 headers,
-                body: JSON.stringify({ query })
+                body: JSON.stringify({ query }),
+                signal: AbortSignal.timeout(15000)
             });
 
             if (res.ok) {
@@ -192,19 +170,23 @@ const githubDiscussionsProvider = {
      * 已回答比例反映維護者的回應速度和態度
      * 討論參與者數量反映社區廣度
      */
-    async collect({ owner, name, token, sinceIso }) {
-        const query = buildDiscussionsQuery(owner, name);
-        const data = await graphqlFetch(query, token);
+    async collect({ owner, name, token, sinceIso, untilIso }) {
+        const inWindow = makeTimeFilter(sinceIso, untilIso);
+        let repo;
+        const pages = await collectPages(null, async cursor => {
+            const data = await graphqlFetch(buildDiscussionsQuery(owner, name, cursor), token);
+            assert(data?.repository?.discussions, 'Expected repository discussions from GraphQL');
+            repo ??= data.repository;
+            const { nodes, totalCount, pageInfo } = data.repository.discussions;
+            return {
+                data: nodes, total: totalCount,
+                hasNext: pageInfo?.hasNextPage,
+                next: pageInfo?.hasNextPage ? pageInfo.endCursor : null
+            };
+        }, { resourceName: 'discussions', sinceIso, updatedAt: item => item.updatedAt });
 
-        assert(
-            data && data.repository,
-            `Expected repository data from GraphQL, got ${JSON.stringify(data).slice(0, 200)}`
-        );
-
-        const repo = data.repository;
-        const discussions = repo.discussions;
-
-        const totalCount = discussions.totalCount;
+        // 整體數量為目前觀測值，只有討論明細與其衍生統計依更新時間篩選。
+        const totalCount = repo.discussions.totalCount;
         const answeredCount = repo.answeredDiscussions.totalCount;
         const unansweredCount = repo.unansweredDiscussions.totalCount;
 
@@ -213,14 +195,9 @@ const githubDiscussionsProvider = {
             ? Math.round((answeredCount / totalCount) * 100)
             : 0;
 
-        const nodes = discussions.nodes || [];
+        const filteredNodes = selectEvents(pages, inWindow, item => item.updatedAt);
 
-        // WHY: 如果有 sinceIso 過濾，只統計該日期之後的討論
-        const filteredNodes = sinceIso
-            ? nodes.filter((n) => new Date(n.updatedAt) >= new Date(sinceIso))
-            : nodes;
-
-        // WHY: 計算總回覆數，反映社區互動深度
+        // WHY: 計算區間內更新之討論的總回覆數
         let totalComments = 0;
         for (const node of filteredNodes) {
             totalComments += node.comments?.totalCount || 0;
@@ -237,7 +214,7 @@ const githubDiscussionsProvider = {
                 title: `Discussions: ${totalCount} total, ${answeredCount} answered (${answerRate}% answer rate)`,
                 body: `Repository has ${totalCount} discussions with ${answeredCount} answered and ${unansweredCount} unanswered. ` +
                     `Answer rate: ${answerRate}%. ` +
-                    `Recent discussions have ${totalComments} comments from ${topParticipants.length} unique participants.`,
+                    `Discussions updated in range have ${totalComments} comments.`,
                 url: `https://github.com/${owner}/${name}/discussions`,
                 metadata: {
                     totalCount,
@@ -245,17 +222,17 @@ const githubDiscussionsProvider = {
                     unansweredCount,
                     answerRate,
                     totalComments,
-                    participantCount: topParticipants.length
+                    participantCount: new Set(filteredNodes.map(node => node.author?.login).filter(Boolean)).size
                 }
             }
         ];
 
         // WHY: 加入最近的活躍討論作為額外證據項目
         const recentDiscussions = filteredNodes.slice(0, 5);
-        for (const d of recentDiscussions) {
+        for (const d of filteredNodes) {
             const labels = (d.labels?.nodes || []).map((l) => l.name).join(', ');
             const commentCount = d.comments?.totalCount || 0;
-            const isAnswered = d.answerChosenAt !== null;
+            const isAnswered = Boolean(d.answerChosenAt);
 
             items.push({
                 type: EVIDENCE_TYPES.DISCUSSION,
@@ -268,6 +245,7 @@ const githubDiscussionsProvider = {
                     author: d.author?.login || 'unknown',
                     commentCount,
                     isAnswered,
+                    eventAt: d.updatedAt,
                     createdAt: d.createdAt,
                     updatedAt: d.updatedAt
                 }
@@ -302,7 +280,8 @@ const githubDiscussionsProvider = {
                 unansweredCount,
                 answerRate,
                 totalComments,
-                topParticipants
+                topParticipants,
+                ...paginationMetadata({ discussions: pages })
             }
         };
     }
@@ -330,6 +309,6 @@ export const _internal = {
  *    - author 可能為 null（已刪除的使用者）
  *    - 沒有任何 discussions 時 totalCount = 0，nodes = []
  * 3. 模組依賴：
- *    - types.js（EVIDENCE_TYPES, PROVIDER_SOURCES, fetchWithRetry）
+ *    - types.js（EVIDENCE_TYPES, PROVIDER_SOURCES, makeTimeFilter）
  *    - 需要 EVIDENCE_TYPES.DISCUSSION 和 PROVIDER_SOURCES.GITHUB_DISCUSSIONS 常數
  */

@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { evaluateSemanticVerdict } from './semantic-evaluator.js';
+import { normalizeCondition, conditionSource, verifyCondition } from './verified-rules.js';
 
 // WHY: 統一最小關鍵字長度，避免 milestone 自動解析與外部規則行為不一致
 // 設為 2 以支援短縮寫如 "PR"、"CI" 等常見技術用語
@@ -51,6 +52,8 @@ function splitMilestoneToRules(milestoneText) {
     id: `R${idx + 1}`,
     text: part,
     source: null,
+    required: true,
+    condition: null,
     keywords: part
       .split(/\s+/)
       .map(normalizeKeyword)
@@ -64,15 +67,23 @@ function normalizeExternalRules(rules) {
   // WHY: 防禦性斷言 — 確保外部規則為陣列，避免 YAML 解析結果異常
   assert(Array.isArray(rules), `Expected rules to be an array, got ${typeof rules}`);
 
-  return rules.map((r, idx) => ({
-    id: r.id || `R${idx + 1}`,
-    text: r.text || `Rule ${idx + 1}`,
-    source: normalizeRuleSource(r.source),
-    keywords: (r.keywords || [])
-      .map((k) => normalizeKeyword(String(k)))
-      // WHY: 使用與 splitMilestoneToRules 相同的 MIN_KEYWORD_LENGTH 常數
-      .filter((k) => k.length >= MIN_KEYWORD_LENGTH)
-  }));
+  return rules.map((r, idx) => {
+    if (!r || typeof r !== 'object' || (r.required !== undefined && typeof r.required !== 'boolean')) throw new Error('Invalid rule or required flag');
+    if (r.source != null && typeof r.source !== 'string') throw new Error('Rule source must be a string');
+    if (r.keywords != null && !Array.isArray(r.keywords)) throw new Error('Rule keywords must be an array');
+    const source = normalizeRuleSource(r.source);
+    const condition = normalizeCondition(r.condition, source);
+    return {
+      id: r.id || `R${idx + 1}`,
+      text: r.text || `Rule ${idx + 1}`,
+      source: conditionSource({ source, condition }),
+      required: r.required !== false,
+      condition,
+      keywords: (r.keywords || [])
+        .map((k) => normalizeKeyword(String(k)))
+        .filter((k) => k.length >= MIN_KEYWORD_LENGTH)
+    };
+  });
 }
 
 export async function loadRulesFromFile(filePath) {
@@ -112,10 +123,23 @@ function buildExplainabilitySnippet(item, matchedKeywords) {
 }
 
 function isRulePassed(result) {
-  return PASSING_SEMANTIC_VERDICTS.has(result?.semantic?.verdict);
+  return result?.verification === 'structured' && PASSING_SEMANTIC_VERDICTS.has(result?.semantic?.verdict);
 }
 
 function normalizeRuleResult(result) {
+  if (result?.verification !== 'structured') {
+    const prefix = 'Text evidence requires human review. ';
+    const rationale = result.semantic?.rationale || '';
+    result = {
+      ...result,
+      semantic: {
+        ...result.semantic,
+        candidateVerdict: Object.hasOwn(result.semantic || {}, 'candidateVerdict') ? result.semantic.candidateVerdict : result.semantic?.verdict,
+        verdict: 'inconclusive',
+        rationale: rationale.startsWith(prefix) ? rationale : prefix + rationale
+      }
+    };
+  }
   const keywordMatched = Boolean(result?.keywordMatched ?? result?.matched);
   const passed = isRulePassed(result);
   return {
@@ -145,9 +169,21 @@ export function recalculateRuleEval(ruleEval) {
   };
 }
 
-function matchRule(rule, evidenceItems) {
+function matchRule(rule, evidenceItems, context) {
+  if (rule.condition) {
+    const verified = verifyCondition(rule, evidenceItems, context);
+    const explainability = verified.evidence.slice(0, 3).map(item => ({ url: item.url, source: item.source, matchedKeywords: [], snippet: buildExplainabilitySnippet(item, []) }));
+    return normalizeRuleResult({
+      evidenceIds: verified.evidence.map(item => item.id).filter(Boolean),
+      consideredEvidenceIds: verified.considered.map(item => item.id).filter(Boolean),
+      verification: 'structured', keywordMatched: false, hitCount: verified.evidence.length,
+      sampleLinks: explainability.map(({url, matchedKeywords}) => ({url, matchedKeywords})), explainability,
+      semantic: { verdict: verified.verdict, method: 'structured', confidence: verified.verdict === 'inconclusive' ? 0 : 100, rationale: verified.rationale, citedUrls: explainability.map(e => e.url), keywordCoverage: 0, semanticCoverage: 0, sourceDiversity: verified.evidence.length ? 1 : 0 }
+    });
+  }
   if (!rule.keywords.length) {
     return normalizeRuleResult({
+      evidenceIds: [],
       keywordMatched: false,
       hitCount: 0,
       sampleLinks: [],
@@ -167,6 +203,7 @@ function matchRule(rule, evidenceItems) {
     const matchedKeywords = rule.keywords.filter((kw) => text.includes(kw));
     if (matchedKeywords.length > 0) {
       hits.push({
+        id: ev.id,
         url: ev.url,
         source: ev.source || null,
         matchedKeywords,
@@ -183,6 +220,7 @@ function matchRule(rule, evidenceItems) {
     snippet: h.snippet
   }));
   return normalizeRuleResult({
+    evidenceIds: hits.map(hit => hit.id).filter(Boolean),
     keywordMatched: hits.length > 0,
     hitCount: hits.length,
     sampleLinks,
@@ -191,18 +229,18 @@ function matchRule(rule, evidenceItems) {
   });
 }
 
-export function evaluateMilestoneRules(milestoneText, evidenceItems, externalRules = null) {
+export function evaluateMilestoneRules(milestoneText, evidenceItems, externalRules = null, context = {}) {
   // WHY: 防禦性斷言 — 確保 evidenceItems 為陣列
   assert(Array.isArray(evidenceItems), `Expected evidenceItems to be an array, got ${typeof evidenceItems}`);
 
-  const rules = externalRules?.length ? externalRules : splitMilestoneToRules(milestoneText);
+  const rules = externalRules !== null ? normalizeExternalRules(externalRules) : splitMilestoneToRules(milestoneText);
   if (!rules.length) {
     return { rules: [], passRate: 0, passed: 0, total: 0 };
   }
 
   const evaluated = rules.map((rule) => ({
     ...rule,
-    result: matchRule(rule, evidenceItems)
+    result: matchRule(rule, evidenceItems, context)
   }));
 
   return recalculateRuleEval({ rules: evaluated });
@@ -223,7 +261,7 @@ export const _internal = {
  * [For Future AI]
  * 1. 關鍵假設：
  *    - Milestone 文本使用逗號/分號/換行/and/| 分隔多條規則
- *    - 關鍵字匹配為 case-insensitive 的子字串包含（非精確匹配），但通過狀態以 semantic verdict 為準
+ *    - 關鍵字匹配為 case-insensitive 的子字串包含（非精確匹配），僅供候選證據；只有結構化條件可自動通過
  *    - MIN_KEYWORD_LENGTH = 2 適用於中英文混合場景
  * 2. 潛在邊界情況：
  *    - 單行 milestone text 無分隔符時，整體視為一條規則

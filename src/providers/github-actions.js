@@ -7,11 +7,11 @@
  *   2. 計算成功率、最近一次運行狀態
  *   3. 轉換為 EvidenceItem 格式
  */
-import assert from 'node:assert';
-import { EVIDENCE_TYPES, PROVIDER_SOURCES, githubFetch, makeTimeFilter } from './types.js';
+import { EVIDENCE_TYPES, PROVIDER_SOURCES, makeTimeFilter } from './types.js';
+import { collectRestPages, paginationMetadata, selectEvents } from './github-pagination.js';
 
 const GITHUB_API = 'https://api.github.com';
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 100;
 
 /**
  * @type {import('./types.js').ProviderDefinition}
@@ -24,21 +24,21 @@ const githubActionsProvider = {
      * WHY: 收集 GitHub Actions workflow runs 作為 CI/CD 健康度的證據
      * 計算成功率和最近運行狀態，讓規則引擎可以匹配 CI 相關關鍵字
      */
-    async collect({ owner, name, sinceIso, token }) {
-        const base = `${GITHUB_API}/repos/${owner}/${name}`;
-        const runsRaw = await githubFetch(
-            `${base}/actions/runs?per_page=${PAGE_SIZE}&status=completed`,
-            token
-        );
-
-        // WHY: Actions API 回傳 { total_count, workflow_runs: [...] } 結構
-        assert(
-            runsRaw && Array.isArray(runsRaw.workflow_runs),
-            `Expected workflow_runs array from Actions API, got ${typeof runsRaw?.workflow_runs}`
-        );
-
-        const inWindow = makeTimeFilter(sinceIso);
-        const runs = runsRaw.workflow_runs.filter((r) => inWindow(r?.created_at));
+    async collect({ owner, name, sinceIso, untilIso, token }) {
+        const inWindow = makeTimeFilter(sinceIso, untilIso);
+        const url = new URL(`${GITHUB_API}/repos/${owner}/${name}/actions/runs`);
+        url.searchParams.set('per_page', PAGE_SIZE);
+        url.searchParams.set('status', 'completed');
+        // 伺服器端先依 UTC 日期縮小查詢，再以原始時間精度篩選兩端。
+        if (sinceIso || untilIso) {
+            const day = iso => new Date(iso).toISOString().slice(0, 10);
+            const created = sinceIso && untilIso
+                ? `${day(sinceIso)}..${day(untilIso)}`
+                : sinceIso ? `>=${day(sinceIso)}` : `<=${day(untilIso)}`;
+            url.searchParams.set('created', created);
+        }
+        const runsRaw = await collectRestPages(url.href, token, { resourceName: 'runs', field: 'workflow_runs' });
+        const runs = selectEvents(runsRaw, inWindow, run => run.created_at);
 
         const successCount = runs.filter((r) => r.conclusion === 'success').length;
         const failureCount = runs.filter((r) => r.conclusion === 'failure').length;
@@ -46,14 +46,16 @@ const githubActionsProvider = {
 
         const source = PROVIDER_SOURCES.GITHUB_ACTIONS;
 
-        const items = runs.slice(0, 20).map((r) => ({
+        const items = runs.map((r) => ({
             type: EVIDENCE_TYPES.CI_RUN,
             source,
             title: `${r.name || 'Workflow'}: ${r.conclusion || 'unknown'}`,
             body: `Workflow "${r.name}" run #${r.run_number} — ${r.conclusion} (${r.head_branch})`,
             url: r.html_url,
             metadata: {
+                eventAt: r.created_at,
                 status: r.conclusion,
+                createdAt: r.created_at,
                 branch: r.head_branch,
                 runNumber: r.run_number
             }
@@ -67,7 +69,8 @@ const githubActionsProvider = {
                 totalRuns: runs.length,
                 successCount,
                 failureCount,
-                successRate
+                successRate,
+                ...paginationMetadata({ runs: runsRaw })
             }
         };
     }
@@ -79,10 +82,10 @@ export default githubActionsProvider;
  * [For Future AI]
  * 1. 關鍵假設：
  *    - 僅收集 completed 狀態的 runs（排除 in_progress/queued）
- *    - 最多取前 50 次 runs，轉換為 items 時截斷前 20 條
+ *    - 驗收與統計使用相同的完整區間資料，只有展示連結限制 5 筆
  * 2. 潛在邊界情況：
  *    - 沒有 GitHub Actions 的 repo 會回傳空陣列（不會拋錯）
  *    - 需要 repo 層級的 actions 讀取權限
  * 3. 模組依賴：
- *    - types.js（githubFetch, makeTimeFilter, EVIDENCE_TYPES, PROVIDER_SOURCES）
+ *    - types.js（makeTimeFilter, EVIDENCE_TYPES, PROVIDER_SOURCES）
  */

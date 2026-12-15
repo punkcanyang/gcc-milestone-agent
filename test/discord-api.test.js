@@ -11,7 +11,8 @@ test('discordApiProvider has correct structure', () => {
 
 test('discordApiProvider returns empty if no discordInvite provided', async () => {
     const result = await discordApiProvider.collect({ options: {} });
-    assert.deepEqual(result, { items: [], counts: {}, links: {} });
+    assert.deepEqual(result.items, []);
+    assert.match(result.metadata.error, /unavailable/);
 });
 
 test('discordApiProvider strips url to code', async () => {

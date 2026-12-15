@@ -49,6 +49,7 @@ const etherscanApiProvider = {
             const sourceUrl = `${baseUrl}?module=contract&action=getsourcecode&address=${address}${apiKeyParam}`;
             const sourceRes = await fetchWithRetry(sourceUrl);
 
+            if (sourceRes.status !== '1') throw new Error('Explorer source query unsuccessful');
             let isVerified = false;
             let contractName = 'UnknownContract';
             let compilerVersion = '';
@@ -85,6 +86,7 @@ const etherscanApiProvider = {
                     bodyText += `\nDeployed by: ${creator}\nTxHash: ${txHash}`;
                 }
             } catch (err) {
+                metadata.collectionStatus = 'partial';
                 console.warn(`[etherscan-api] Failed to get contract creation info: ${err.message}`);
             }
 

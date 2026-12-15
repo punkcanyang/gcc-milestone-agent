@@ -14,6 +14,7 @@ export const PHASE_OVERRIDABLE_KEYS = [
   'profile',
   'providers',
   'since',
+  'until',
   'rulesFile',
   'twitterHandle',
   'contractAddress',

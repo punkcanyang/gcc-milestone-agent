@@ -45,6 +45,7 @@ interface AppState {
   // Profiles
   profiles: ProfileSummary[];
   isLoadingProfiles: boolean;
+  profilesError: string | null;
 
   // Actions
   loadReports: () => Promise<void>;
@@ -100,6 +101,7 @@ export const useStore = create<AppState>((set, get) => ({
 
   profiles: [],
   isLoadingProfiles: false,
+  profilesError: null,
 
   // Load all reports
   loadReports: async () => {
@@ -154,35 +156,12 @@ export const useStore = create<AppState>((set, get) => ({
       activePhaseId: phaseId || null,
     });
     try {
-      const result = await api.runVerification(request);
+      const result = await api.runVerification({ ...request, project_id: projectId, phase: phaseId });
       set({ lastResult: result });
+      if (result.error) set(state => ({ verificationLogs: [...state.verificationLogs, { stream: "stderr", line: result.error! }] }));
 
-      // Reload reports list
-      if (result.success) {
-        get().loadReports();
-
-        // 如果有关联项目，自动将结果沉淀进本地数据库
-        if (
-          projectId &&
-          result.json_path &&
-          result.html_path &&
-          result.report_path
-        ) {
-          try {
-            await api.saveRunResult(
-              projectId,
-              phaseId || null,
-              result.json_path,
-              result.html_path,
-              result.report_path
-            );
-            // 重新加载该项目的 runs 历史
-            get().loadProjectRuns(projectId);
-          } catch (dbErr) {
-            console.error("Failed to save run result to database:", dbErr);
-          }
-        }
-      }
+      await get().loadReports();
+      if (projectId) await get().loadProjectRuns(projectId);
 
       return result;
     } catch (error) {
@@ -192,6 +171,7 @@ export const useStore = create<AppState>((set, get) => ({
         error: String(error),
       };
       set({ lastResult: result });
+      if (result.error) set(state => ({ verificationLogs: [...state.verificationLogs, { stream: "stderr", line: result.error! }] }));
       return result;
     } finally {
       set({ isRunning: false, activeProjectId: null, activePhaseId: null });
@@ -232,14 +212,10 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  // Save config
+  // 儲存錯誤必須顯示給表單；不要將輸入中的 Token 留在 store。
   saveConfig: async (config: AppConfig) => {
-    try {
-      await api.saveAppConfig(config);
-      set({ config });
-    } catch (error) {
-      console.error("Failed to save config:", error);
-    }
+    await api.saveAppConfig(config);
+    set({ config: await api.getAppConfig() });
   },
 
   // Load projects from database
@@ -307,13 +283,13 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Load profiles
   loadProfiles: async () => {
-    set({ isLoadingProfiles: true });
+    set({ isLoadingProfiles: true, profilesError: null });
     try {
       const profiles = await api.listProfiles();
       set({ profiles, isLoadingProfiles: false });
     } catch (error) {
       console.error("Failed to load profiles:", error);
-      set({ isLoadingProfiles: false });
+      set({ isLoadingProfiles: false, profilesError: String(error) });
     }
   },
 
@@ -345,124 +321,15 @@ export const useStore = create<AppState>((set, get) => ({
     set({ verificationLogs: [] });
   },
 
-  // Run the full milestone phases check pipeline (dependency-aware)
+  // 與 CLI 共用後端分期流程；相依政策讀取專案 YAML，預設 warn。
   runProjectPipeline: async (projectId) => {
-    const project = get().projects.find((p) => p.project.id === projectId);
-    if (!project) {
-      console.error("Pipeline: Project not found", projectId);
-      return false;
-    }
-
-    const phases = project.phases;
-    if (phases.length === 0) {
-      console.log("Pipeline: No phases to run");
-      return true;
-    }
-
-    // Topological sorting for dependencies
-    const phaseMap = new Map<string, MilestonePhase>();
-    phases.forEach((p) => phaseMap.set(p.phase_id, p));
-
-    const inDegree = new Map<string, number>();
-    const adj = new Map<string, string[]>();
-
-    phases.forEach((p) => {
-      inDegree.set(p.phase_id, 0);
-      adj.set(p.phase_id, []);
-    });
-
-    phases.forEach((p) => {
-      let deps: string[] = [];
-      try {
-        deps = JSON.parse(p.depends_on || "[]");
-      } catch (e) {
-        deps = [];
-      }
-      deps.forEach((depId) => {
-        if (phaseMap.has(depId)) {
-          adj.get(depId)?.push(p.phase_id);
-          inDegree.set(p.phase_id, (inDegree.get(p.phase_id) || 0) + 1);
-        }
-      });
-    });
-
-    const queue: string[] = [];
-    inDegree.forEach((degree, phaseId) => {
-      if (degree === 0) {
-        queue.push(phaseId);
-      }
-    });
-
-    const order: string[] = [];
-    while (queue.length > 0) {
-      const u = queue.shift()!;
-      order.push(u);
-      adj.get(u)?.forEach((v) => {
-        inDegree.set(v, inDegree.get(v)! - 1);
-        if (inDegree.get(v) === 0) {
-          queue.push(v);
-        }
-      });
-    }
-
-    // Fallback if topological sort detects a cycle
-    const sortedPhases = order.length === phases.length
-      ? order.map((id) => phaseMap.get(id)!)
-      : [...phases].sort((a, b) => (a.id || 0) - (b.id || 0));
-
+    if (get().isRunning) return false;
     get().clearLogs();
     set({ activePipelineProjectId: projectId });
-
     try {
-      for (const phase of sortedPhases) {
-        console.log(`Pipeline: Running phase ${phase.phase_id}...`);
-        const profileSummary = get().profiles.find((p) => p.name === phase.rules_profile);
-        const request: VerificationRequest = {
-          repo: project.project.repo,
-          milestone: phase.title,
-        };
-
-        if (profileSummary) {
-          if (profileSummary.is_builtin) {
-            request.profile = profileSummary.name;
-          } else {
-            request.rules_file = profileSummary.file_path;
-          }
-        } else if (phase.rules_profile) {
-          request.profile = phase.rules_profile;
-        }
-
-        // Set active verification phase so UI knows which one is currently running
-        const result = await get().runVerification(request, projectId, phase.phase_id);
-
-        if (!result.success) {
-          console.warn(`Pipeline: Phase ${phase.phase_id} execution failed. Terminating pipeline.`);
-          return false;
-        }
-
-        // Check the generated JSON to verify if criteria is met
-        if (result.json_path) {
-          try {
-            const reportData = await api.readReportJson(result.json_path);
-            if (reportData.status === "not_met" || reportData.score < 70) {
-              console.warn(
-                `Pipeline: Phase ${phase.phase_id} did not meet criteria (score: ${reportData.score}, status: ${reportData.status}). Terminating pipeline.`
-              );
-              return false;
-            }
-          } catch (readErr) {
-            console.error("Pipeline: Failed to parse report JSON to verify criteria", readErr);
-            return false;
-          }
-        }
-      }
-      return true;
-    } catch (e) {
-      console.error("Pipeline: Error during execution", e);
-      return false;
-    } finally {
-      set({ activePipelineProjectId: null });
-    }
+      const result = await get().runVerification({ repo: "", milestone: "", pipeline: true }, projectId);
+      return result.success;
+    } finally { set({ activePipelineProjectId: null }); }
   },
 }));
 

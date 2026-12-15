@@ -11,3 +11,9 @@ demo-gcc-report.html
 demo-full-report.md
 demo-full-report.json
 .gcc-milestone/
+frontend/src-tauri/resources/engine/
+
+frontend/desktop-dist/
+
+frontend/src-tauri/resources/engine.staging-*/
+frontend/src-tauri/resources/engine.previous-*/

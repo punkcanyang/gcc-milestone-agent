@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "com.gcc.milestone-agent",
   "build": {
-    "frontendDist": "../dist",
+    "frontendDist": "../desktop-dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run prepare:engine && npm run dev",
+    "beforeBuildCommand": "npm run build:desktop"
   },
   "app": {
     "windows": [
@@ -28,7 +28,10 @@
     "targets": "all",
     "icon": [
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "resources/engine/": "engine/"
+    }
   },
   "plugins": {
     "shell": {

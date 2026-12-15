@@ -9,7 +9,7 @@ const CLI_PATH = path.resolve(process.cwd(), 'src/cli.js');
 
 function runCli(args, options = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI_PATH, ...args], {
+    const child = spawn(process.execPath, ['--import', path.resolve('test/fixtures/stage-a-fetch.mjs'), CLI_PATH, ...args], {
       env: { ...process.env, ...options.env },
       stdio: 'pipe'
     });
@@ -52,17 +52,12 @@ projects:
   
   fs.writeFileSync(batchConfigPath, batchYaml, 'utf8');
 
-  // 由于我们要模拟 url-checker 的 fetch，我们在 env 里让 cli 跑在 mock 状态
-  // 不过 url-checker 会尝试 fetch。如果我们在 child 里面无法直接 mock 全局 fetch 且网络是通的，它可能会 fetch 失败
-  // 我们可以通过指定不存在的 url 来测试，不过我们只需要确认它能进入 failed 状态，
-  // 或者让它执行完毕。为了保证 100% 成功，我们可以让两个项目都遇到报错但依然成功输出仪表盘，
-  // 或者我们在 cli.js 端接收一个 mock 的标志。
-  // 其实，即使两个都 fail，只要最后生成了 index.html 并且内容正确，这也完美证明了“容错”与“报告聚合生成”的核心逻辑！
-  // 为了更稳妥，我们可以直接执行。
   const { code, stdout, stderr } = await runCli(['--batch', batchConfigPath]);
 
-  // 即使有项目报错，由于是容错设计，CLI 应以退出码 0 正常结束
-  assert.equal(code, 0, `CLI should exit with code 0. stderr: ${stderr}`);
+  // 保留整批報告，但明確用非零結束碼回報執行錯誤。
+  assert.equal(code, 1, `CLI should exit with code 1 for an invalid project. stderr: ${stderr}`);
+
+  assert.ok(fs.readdirSync(reportsDir).some(name => name.startsWith('owner_success-proj') && name.endsWith('.json')));
 
   // 验证控制台输出
   assert.ok(stdout.includes('Evaluating batch project: owner/success-proj'), 'should log success-proj evaluation');

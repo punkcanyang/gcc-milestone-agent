@@ -6,56 +6,23 @@
  *   1. 呼叫 GitHub REST API 的 4 個端點收集原始資料
  *   2. 按時間窗口過濾
  *   3. 轉換為統一的 EvidenceItem 格式
- * 設計說明：從 milestone-check.js 的 collectEvidence 重構而來，保持行為完全一致
  */
-import assert from 'node:assert';
-import { EVIDENCE_TYPES, PROVIDER_SOURCES, githubFetchWithHeaders, makeTimeFilter } from './types.js';
+import { EVIDENCE_TYPES, PROVIDER_SOURCES, makeTimeFilter } from './types.js';
+import { MAX_PAGES, collectPages, collectRestPages, extractNextLink, paginationMetadata, selectEvents } from './github-pagination.js';
 
 const GITHUB_API = 'https://api.github.com';
-
-// WHY: GitHub API 單次查詢上限，未實作分頁
 const PAGE_SIZE_DEFAULT = 100;
 const PAGE_SIZE_RELEASES = 30;
-const MAX_PAGES = 10;
 
-/**
- * WHY: 解析 GitHub API Link header 的 next 分頁 URL
- * @param {string|null} linkHeader
- * @returns {string|null}
- */
-function extractNextLink(linkHeader) {
-    if (!linkHeader) return null;
-    const parts = linkHeader.split(',');
-    for (const part of parts) {
-        const match = part.match(/<([^>]+)>\s*;\s*rel="([^"]+)"/);
-        if (match && match[2] === 'next') {
-            return match[1];
-        }
-    }
-    return null;
+function mergedState(pull) {
+    if (pull.state === 'open' || pull.merged_at === null) return false;
+    if (!Number.isFinite(Date.parse(pull.merged_at))) return null;
+    return !pull.draft;
 }
 
-/**
- * WHY: 按照 Link header 迭代抓取所有分頁資料
- * @param {string} initialUrl
- * @param {(url: string) => Promise<{ data: any, linkHeader: string|null }>} fetchPage
- * @param {{ maxPages?: number, resourceName?: string }} [options]
- * @returns {Promise<any[]>}
- */
-async function fetchPaginatedArray(initialUrl, fetchPage, { maxPages = MAX_PAGES, resourceName = 'resource' } = {}) {
-    const collected = [];
-    let nextUrl = initialUrl;
-    let pageCount = 0;
-
-    while (nextUrl && pageCount < maxPages) {
-        const { data, linkHeader } = await fetchPage(nextUrl);
-        assert(Array.isArray(data), `Expected array from ${resourceName} API page, got ${typeof data}`);
-        collected.push(...data);
-        nextUrl = extractNextLink(linkHeader);
-        pageCount += 1;
-    }
-
-    return collected;
+function publishedState(release) {
+    if (release.draft || release.prerelease || release.published_at === null) return false;
+    return Number.isFinite(Date.parse(release.published_at)) ? true : null;
 }
 
 /**
@@ -74,54 +41,31 @@ const githubApiProvider = {
 
     /**
      * WHY: 從 GitHub REST API 收集 4 種類型的活動證據
-     * 保持與原 collectEvidence 完全相同的行為和過濾邏輯
+     * 已合併的 PR 可能在區間結束後再被留言，合併事件本身仍應納入。
      *
      * @param {import('./types.js').CollectContext} ctx
      * @returns {Promise<import('./types.js').ProviderResult>}
      */
-    async collect({ owner, name, sinceIso, token }) {
+    async collect({ owner, name, sinceIso, untilIso, token }) {
+        const inWindow = makeTimeFilter(sinceIso, untilIso);
         const sinceQuery = sinceIso ? `&since=${encodeURIComponent(sinceIso)}` : '';
+        const untilQuery = untilIso ? `&until=${encodeURIComponent(untilIso)}` : '';
         const base = `${GITHUB_API}/repos/${owner}/${name}`;
-
-        const fetchPage = async (url) => {
-            const page = await githubFetchWithHeaders(url, token);
-            return {
-                data: page.data,
-                linkHeader: page.headers.get('link')
-            };
-        };
+        const sorted = { sinceIso, updatedAt: item => item.updated_at };
+        const query = `state=all&sort=updated&direction=desc&per_page=${PAGE_SIZE_DEFAULT}`;
 
         const [commitsRaw, pullsRaw, issuesRaw, releasesRaw] = await Promise.all([
-            fetchPaginatedArray(
-                `${base}/commits?per_page=${PAGE_SIZE_DEFAULT}${sinceQuery}`,
-                fetchPage,
-                { maxPages: MAX_PAGES, resourceName: 'commits' }
-            ),
-            fetchPaginatedArray(
-                `${base}/pulls?state=all&sort=updated&direction=desc&per_page=${PAGE_SIZE_DEFAULT}`,
-                fetchPage,
-                { maxPages: MAX_PAGES, resourceName: 'pulls' }
-            ),
-            fetchPaginatedArray(
-                `${base}/issues?state=all&sort=updated&direction=desc&per_page=${PAGE_SIZE_DEFAULT}`,
-                fetchPage,
-                { maxPages: MAX_PAGES, resourceName: 'issues' }
-            ),
-            fetchPaginatedArray(
-                `${base}/releases?per_page=${PAGE_SIZE_RELEASES}`,
-                fetchPage,
-                { maxPages: MAX_PAGES, resourceName: 'releases' }
-            )
+            collectRestPages(`${base}/commits?per_page=${PAGE_SIZE_DEFAULT}${sinceQuery}${untilQuery}`, token, { resourceName: 'commits' }),
+            collectRestPages(`${base}/pulls?${query}`, token, { resourceName: 'pulls', ...sorted }),
+            collectRestPages(`${base}/issues?${query}`, token, { resourceName: 'issues', ...sorted }),
+            collectRestPages(`${base}/releases?per_page=${PAGE_SIZE_RELEASES}`, token, { resourceName: 'releases' })
         ]);
 
-        const inWindow = makeTimeFilter(sinceIso);
-
-        const commits = commitsRaw.filter((c) => inWindow(c?.commit?.author?.date));
-        const pulls = pullsRaw.filter((p) => inWindow(p?.updated_at));
-        const issues = issuesRaw
-            .filter((i) => !i.pull_request)
-            .filter((i) => inWindow(i?.updated_at));
-        const releases = releasesRaw.filter((r) => inWindow(r?.published_at || r?.created_at));
+        const pullTime = p => p.merged_at && inWindow(p.merged_at) ? p.merged_at : p.updated_at;
+        const commits = selectEvents(commitsRaw, inWindow, c => c.commit?.author?.date);
+        const pulls = selectEvents(pullsRaw, inWindow, pullTime);
+        const issues = selectEvents(issuesRaw, inWindow, i => i.updated_at).filter(i => !i.pull_request);
+        const releases = selectEvents(releasesRaw, inWindow, r => r.published_at || r.created_at);
 
         const source = PROVIDER_SOURCES.GITHUB_API;
 
@@ -131,28 +75,39 @@ const githubApiProvider = {
                 source,
                 title: c?.commit?.message || '',
                 body: '',
-                url: c.html_url
+                url: c.html_url,
+                metadata: { eventAt: c.commit?.author?.date, authoredAt: c.commit?.author?.date, sha: c.sha }
             })),
             ...pulls.map((p) => ({
                 type: EVIDENCE_TYPES.PULL,
                 source,
                 title: p.title || '',
                 body: p.body || '',
-                url: p.html_url
+                url: p.html_url,
+                metadata: {
+                    eventAt: pullTime(p), updatedAt: p.updated_at, mergedAt: p.merged_at,
+                    merged: mergedState(p), draft: Boolean(p.draft), state: p.state
+                }
             })),
             ...issues.map((i) => ({
                 type: EVIDENCE_TYPES.ISSUE,
                 source,
                 title: i.title || '',
                 body: i.body || '',
-                url: i.html_url
+                url: i.html_url,
+                metadata: { eventAt: i.updated_at, updatedAt: i.updated_at }
             })),
             ...releases.map((r) => ({
                 type: EVIDENCE_TYPES.RELEASE,
                 source,
                 title: r.name || r.tag_name || '',
                 body: r.body || '',
-                url: r.html_url
+                url: r.html_url,
+                metadata: {
+                    eventAt: r.published_at || r.created_at, publishedAt: r.published_at, createdAt: r.created_at,
+                    published: publishedState(r),
+                    draft: Boolean(r.draft), prerelease: Boolean(r.prerelease), tag: r.tag_name
+                }
             }))
         ];
 
@@ -177,7 +132,8 @@ const githubApiProvider = {
             metadata: {
                 pageSizeDefault: PAGE_SIZE_DEFAULT,
                 pageSizeReleases: PAGE_SIZE_RELEASES,
-                maxPages: MAX_PAGES
+                maxPages: MAX_PAGES,
+                ...paginationMetadata({ commits: commitsRaw, pulls: pullsRaw, issues: issuesRaw, releases: releasesRaw })
             }
         };
     }
@@ -187,19 +143,20 @@ export default githubApiProvider;
 
 export const _internal = {
     extractNextLink,
-    fetchPaginatedArray,
+    // 保留既有內部測試的陣列介面。
+    async fetchPaginatedArray(initialUrl, fetchPage, options = {}) {
+        const result = await collectPages(initialUrl, async url => {
+            const { data, linkHeader } = await fetchPage(url);
+            return { data, next: extractNextLink(linkHeader) };
+        }, options);
+        return result.data;
+    },
     MAX_PAGES
 };
 
 /**
  * [For Future AI]
- * 1. 關鍵假設：
- *    - 行為與原 milestone-check.js 的 collectEvidence 完全一致
- *    - `since` 參數僅在 commits API 做 server-side 過濾，其他 3 個端點為 client-side
- *    - issues API 回傳中包含 PR（透過 pull_request 欄位過濾）
- * 2. 潛在邊界情況：
- *    - 單次查詢上限 100/30，超過時數據截斷
- *    - metadata 中保存了 pageSize 以供報告標記截斷
- * 3. 模組依賴：
- *    - types.js（githubFetch, makeTimeFilter, EVIDENCE_TYPES, PROVIDER_SOURCES）
+ * - 只有 commits 在伺服器端同時傳入起訖時間，所有端點皆再於本機過濾。
+ * - issues 包含 PR，須排除重複計數。pull.merged 驗收另以 mergedAt 判定。
+ * - 分頁、時間欄位缺失等完整性狀態由 github-pagination.js 統一處理。
  */

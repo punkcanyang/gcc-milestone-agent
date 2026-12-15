@@ -10,8 +10,41 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { SCHEMA_VERSION, DECISION_VERSION, verifyReport } from './evidence-bundle.js';
 
 const ACCEPTABLE_DEPENDENCY_STATUSES = new Set(['met', 'partially_met']);
+const DECISIONS_BY_SCHEMA = new Map([
+  [2, 'required-structured-v1'],
+  [SCHEMA_VERSION, DECISION_VERSION]
+]);
+
+function strictDependencyIssue(report) {
+  const expected = DECISIONS_BY_SCHEMA.get(report.schemaVersion);
+  if (!expected || report.decisionVersion !== expected) return 'unsupported schemaVersion or decisionVersion';
+  const collection = report.collection;
+  if (collection?.status !== 'complete' || collection.missingSources?.length || report.providerErrors?.length) {
+    return 'incomplete collection';
+  }
+  const statuses = collection.providers || {};
+  if (Object.values(statuses).some(status => !['complete', 'empty'].includes(status)) ||
+      (Array.isArray(report.providers) && report.providers.some(source => !Object.hasOwn(statuses, source)))) {
+    return 'incomplete provider data';
+  }
+  const required = Array.isArray(report.rules) && report.rules.filter(rule => rule?.required !== false);
+  if (!required?.length || required.some(rule =>
+    !rule?.condition || rule.result?.verification !== 'structured' || rule.result?.passed !== true ||
+    rule.result?.semantic?.verdict !== 'met' || statuses[rule.source] !== 'complete')) {
+    return 'no verifiable passing required rules';
+  }
+  if (report.schemaVersion === SCHEMA_VERSION) {
+    try {
+      verifyReport(report);
+    } catch (error) {
+      return `invalid evidence bundle (${error.message})`;
+    }
+  }
+  return null;
+}
 
 function safeReportSlug(value) {
   return String(value ?? '')
@@ -79,9 +112,10 @@ function candidateWithTime(candidate, warnings) {
   return { ...candidate, time: candidate.mtimeMs };
 }
 
-export async function detectDependencyWarnings({ reportsDir = 'reports', repo, phase }) {
+export async function detectDependencyWarnings({ reportsDir = 'reports', repo, phase, requireMet = false }) {
   const warnings = [];
   const dependencies = phase?.dependsOn || [];
+  if (!dependencies.length) return [];
 
   let entries;
   try {
@@ -93,35 +127,36 @@ export async function detectDependencyWarnings({ reportsDir = 'reports', repo, p
     ));
   }
 
-  const candidates = [];
+  // v3 報告含完整證據及圖片。逐檔挑出最新相依報告，避免保留整個歷史目錄。
+  const latestById = new Map();
   for (const entry of entries) {
     if (!entry.isFile() || path.extname(entry.name) !== '.json') continue;
-
     const file = path.join(reportsDir, entry.name);
     try {
-      candidates.push(await readReportCandidate(file));
+      const candidate = await readReportCandidate(file);
+      const payload = candidate.payload;
+      const id = payload?.phase?.id;
+      if (payload?.repo !== repo || payload.replayOf != null || !dependencies.includes(id)) continue;
+      const timed = candidateWithTime(candidate, warnings);
+      const previous = latestById.get(id);
+      if (!previous || compareCandidates(timed, previous) < 0) latestById.set(id, timed);
     } catch {
       warnings.push(`Skipping invalid JSON report: ${file}`);
     }
   }
 
   for (const dependencyId of dependencies) {
-    const matches = candidates
-      .filter((candidate) => (
-        candidate.payload?.repo === repo &&
-        candidate.payload?.phase?.id === dependencyId
-      ))
-      .map((candidate) => candidateWithTime(candidate, warnings))
-      .sort(compareCandidates);
-
-    const latest = matches[0];
+    const latest = latestById.get(dependencyId);
     if (!latest) {
       warnings.push(`Phase ${phase.id} depends on ${dependencyId}, but no prior result was found in reportsDir.`);
       continue;
     }
 
-    if (!ACCEPTABLE_DEPENDENCY_STATUSES.has(latest.payload?.status)) {
+    if (requireMet ? latest.payload?.status !== 'met' : !ACCEPTABLE_DEPENDENCY_STATUSES.has(latest.payload?.status)) {
       warnings.push(`Phase ${phase.id} depends on ${dependencyId}, but latest result is not met: ${latest.payload?.status || 'unknown'}.`);
+    } else if (requireMet) {
+      const issue = strictDependencyIssue(latest.payload);
+      if (issue) warnings.push(`Phase ${phase.id} depends on ${dependencyId}, but its latest report has ${issue}. Run ${dependencyId} again.`);
     }
   }
 
@@ -144,23 +179,20 @@ export async function loadPhaseTimelineData({
     entries = [];
   }
 
-  const candidates = [];
+  const phaseLatestReport = new Map();
   for (const entry of entries) {
     if (!entry.isFile() || path.extname(entry.name) !== '.json') continue;
-
-    const file = path.join(reportsDir, entry.name);
+    let candidate;
     try {
-      candidates.push(await readReportCandidate(file));
+      candidate = await readReportCandidate(path.join(reportsDir, entry.name));
     } catch {
-      // Ignore invalid JSON reports
+      continue;
     }
-  }
-
-  const phaseLatestReport = new Map();
-  for (const candidate of candidates) {
     const payload = candidate.payload;
-    if (payload?.repo !== repo || !payload?.phase?.id) continue;
-
+    if (payload?.repo !== repo || !payload?.phase?.id || payload.replayOf != null) continue;
+    // 時間軸只需要摘要，不必保留圖片、原文或巢狀歷史。
+    const { phase, status, score, generatedAt, rulePassRate, evidenceCounts, communityHealth } = payload;
+    candidate.payload = { phase, status, score, generatedAt, rulePassRate, evidenceCounts, communityHealth };
     const phaseId = payload.phase.id;
     const itemWithTime = candidateWithTime(candidate, warnings);
 
@@ -331,7 +363,7 @@ export const _internal = {
  * [For Future AI]
  * 1. 關鍵假設：
  *    - 舊 JSON report 沒有 phase.id，不算 dependency result。
- *    - dependency warning 只提醒，不阻擋目前 phase 執行。
+ *    - warn 保留歷史報告的相容判讀；require-met 僅允許已知版本、資料完整的實際驗證通過。
  *    - timeline 數據的順序如果提供了配置，則嚴格按照 config.milestones 順序輸出。
  * 2. 潛在邊界情況：
  *    - matching report 缺少 generatedAt 時用檔案 mtime 排序，並保留 warning。

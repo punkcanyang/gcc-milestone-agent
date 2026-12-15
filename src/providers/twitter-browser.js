@@ -9,7 +9,7 @@
  */
 
 import { EVIDENCE_TYPES, PROVIDER_SOURCES } from './types.js';
-import { createPage, closeBrowser, takeScreenshot } from './browser-runner.js';
+import { createPage, closePage, takeScreenshot } from './browser-runner.js';
 import { requestLlmVisionExtraction } from '../llm-semantic.js';
 
 /**
@@ -69,7 +69,7 @@ const twitterBrowserProvider = {
             }
 
             // WHY: 截圖作為不可否認的可視化證據
-            const screenshot = await takeScreenshot(page, `twitter-${handle}`);
+            const screenshot = await takeScreenshot(page, `twitter-${handle}`, ctx.options?.screenshotDir);
 
             // WHY: 嘗試使用 Vision AI 解析截圖
             const apiKey = process.env.OPENAI_API_KEY || ctx.options?.openaiApiKey;
@@ -94,6 +94,7 @@ const twitterBrowserProvider = {
                 metadata: {
                     handle,
                     followerCount,
+                    collectionStatus: followerCount === 'unknown' ? 'partial' : 'complete',
                     attachments: [screenshot]
                 }
             }];
@@ -109,11 +110,12 @@ const twitterBrowserProvider = {
                 metadata: {
                     handle,
                     followerCount,
+                    collectionStatus: followerCount === 'unknown' ? 'partial' : 'complete',
                     attachments: [screenshot]
                 }
             };
         } finally {
-            if (page) await page.close();
+            if (page) await closePage(page);
             // WHY: 我們在 collect 中不呼叫 closeBrowser()，因為可能還有其他 browser task 併發執行
             // browser-runner 應該在全部流程結束時（例如 CLI 退出時）呼叫 closeBrowser
         }

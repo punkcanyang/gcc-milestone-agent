@@ -38,13 +38,13 @@ const telegramGroupProvider = {
   async collect(ctx) {
     const raw = ctx.options?.telegramGroup;
     if (!raw) {
-      return { items: [], counts: {}, links: {} };
+      return { items: [], counts: {}, links: {}, metadata: { error: 'Telegram input or member count unavailable' } };
     }
 
     const username = normalizeTelegramGroup(raw);
     if (!username) {
       console.warn(`[telegram-group] Invalid Telegram group input: ${raw}`);
-      return { items: [], counts: {}, links: {} };
+      return { items: [], counts: {}, links: {}, metadata: { error: 'Telegram input or member count unavailable' } };
     }
 
     const url = `${TELEGRAM_BASE}/${username}`;
@@ -69,7 +69,7 @@ const telegramGroupProvider = {
     // Phase 2: Playwright fallback
     if (memberCount === null) {
       try {
-        const { createPage } = await import('./browser-runner.js');
+        const { createPage, closePage } = await import('./browser-runner.js');
         const page = await createPage();
         try {
           await page.goto(url, { waitUntil: 'networkidle', timeout: 20000 });
@@ -77,7 +77,7 @@ const telegramGroupProvider = {
           const text = await page.evaluate(() => document.body.innerText || '');
           memberCount = parseMemberCount(text);
         } finally {
-          await page.close();
+          await closePage(page);
         }
       } catch (e) {
         console.warn(`[telegram-group] Playwright fallback failed: ${e.message}`);
@@ -86,7 +86,7 @@ const telegramGroupProvider = {
 
     if (memberCount === null) {
       console.warn(`[telegram-group] Could not extract member count for ${username}`);
-      return { items: [], counts: {}, links: {} };
+      return { items: [], counts: {}, links: {}, metadata: { error: 'Telegram input or member count unavailable' } };
     }
 
     return {

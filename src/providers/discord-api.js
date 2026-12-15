@@ -21,7 +21,7 @@ const discordApiProvider = {
     async collect(ctx) {
         let inviteInput = ctx.options?.discordInvite;
         if (!inviteInput) {
-            return { items: [], counts: {}, links: {} };
+            return { items: [], counts: {}, links: {}, metadata: { error: 'Discord invite unavailable or invalid' } };
         }
 
         // WHY: 允許使用者輸入完整網址 (如 https://discord.gg/abc) 或單純的邀請碼 (abc)
@@ -38,7 +38,7 @@ const discordApiProvider = {
         // WHY: 基本輸入驗證 — Discord 邀請碼通常為 6-10 位字母數字組合
         if (!inviteCode || !/^[a-zA-Z0-9_-]{3,20}$/.test(inviteCode)) {
             console.warn(`[discord-api] Invalid invite code format: ${inviteCode}`);
-            return { items: [], counts: {}, links: {} };
+            return { items: [], counts: {}, links: {}, metadata: { error: 'Discord invite unavailable or invalid' } };
         }
 
         const items = [];
@@ -51,11 +51,12 @@ const discordApiProvider = {
 
             if (!res || res.message === 'Unknown Invite' || res.code === 10006) {
                 console.warn(`[discord-api] Invalid or expired invite code: ${inviteCode}`);
-                return { items: [], counts: {}, links: {} };
+                return { items: [], counts: {}, links: {}, metadata: { error: 'Discord invite unavailable or invalid' } };
             }
 
             const guildName = res.guild?.name || 'Unknown Server';
-            const memberCount = res.approximate_member_count || 0;
+            const memberCount = res.approximate_member_count;
+            if (typeof memberCount !== 'number') throw new Error('Discord member count unavailable');
             const onlineCount = res.approximate_presence_count || 0;
             const description = res.guild?.description || res.channel?.name || '';
 
@@ -92,7 +93,7 @@ const discordApiProvider = {
         } catch (error) {
             console.warn(`[discord-api] Failed to fetch Discord invite data: ${error.message}`);
             // 若為 404，API fetchWithRetry 可能會拋出錯誤
-            return { items: [], counts: {}, links: {} };
+            return { items: [], counts: {}, links: {}, metadata: { error: 'Discord invite unavailable or invalid' } };
         }
     }
 };

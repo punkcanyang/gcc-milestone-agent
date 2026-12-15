@@ -37,7 +37,8 @@ const npmRegistryProvider = {
                 const decoded = Buffer.from(fileData.content, 'base64').toString('utf8');
                 packageJson = JSON.parse(decoded);
             }
-        } catch {
+        } catch (error) {
+            if (error.status !== 404) throw error;
             // WHY: 不是 Node.js 項目或 package.json 不存在，回傳空結果而非拋錯
             return {
                 items: [],
@@ -62,7 +63,8 @@ const npmRegistryProvider = {
         let npmData = null;
         try {
             npmData = await fetchWithRetry(`${NPM_REGISTRY}/${encodeURIComponent(pkgName)}`);
-        } catch {
+        } catch (error) {
+            if (error.status !== 404) throw error;
             // WHY: npm 查詢失敗（套件未發布），回傳空結果
             return {
                 items: [{

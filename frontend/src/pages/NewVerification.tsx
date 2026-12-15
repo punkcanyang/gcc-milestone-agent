@@ -31,9 +31,9 @@ export default function NewVerification() {
   const [form, setForm] = useState<VerificationRequest>({
     repo: "",
     milestone: "",
-    since: "",
+    since: "", until: "",
     profile: "",
-    providers: "github-api",
+    providers: "",
   });
 
   useEffect(() => {
@@ -52,6 +52,7 @@ export default function NewVerification() {
     setForm((prev) => ({
       ...prev,
       repo: projWithPhases.project.repo,
+      milestone: "", profile: "", providers: "", since: "", until: "",
     }));
 
     // If there are phases, select the first one by default
@@ -73,12 +74,8 @@ export default function NewVerification() {
     const phase = projWithPhases.phases.find((ph) => ph.phase_id === selectedPhaseId);
     if (!phase) return;
 
-    // Prefill profile and description if available
-    setForm((prev) => ({
-      ...prev,
-      profile: phase.rules_profile || "gcc-allocation",
-      milestone: phase.title || `Verification for Phase ${phase.phase_id}`,
-    }));
+    // 留白代表沿用設定；只有使用者輸入才成為明確覆寫。
+    setForm((prev) => ({ ...prev, profile: "", milestone: "", since: "", until: "", providers: "" }));
   }, [useManagedProject, selectedProjectId, selectedPhaseId, projects]);
 
   // Set initial selected project if projects exist
@@ -94,6 +91,7 @@ export default function NewVerification() {
     const requestParams: VerificationRequest = {
       ...form,
       since: form.since || undefined,
+      until: form.until || undefined,
       providers: form.providers || undefined,
     };
 
@@ -229,19 +227,19 @@ export default function NewVerification() {
                 <Label htmlFor="milestone">Milestone 验收标准目标 *</Label>
                 <Textarea
                   id="milestone"
-                  placeholder="请输入本次验收的里程碑达成规则或描述文本..."
+                  placeholder={useManagedProject ? "留白以使用專案／階段設定" : "輸入驗證目標"}
                   value={form.milestone}
                   onChange={(e) =>
                     setForm({ ...form, milestone: e.target.value })
                   }
-                  required
+                  required={!useManagedProject}
                   rows={4}
                 />
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="since">起始过滤时间 (Since Date, 可选)</Label>
+                  <Label htmlFor="since">開始日（含當日 UTC 00:00）</Label>
                   <Input
                     id="since"
                     type="date"
@@ -250,6 +248,16 @@ export default function NewVerification() {
                   />
                 </div>
 
+                <div className="space-y-2">
+                  <Label htmlFor="until">截止日（含當日 UTC 00:00）</Label>
+                  <Input
+                    id="until"
+                    type="date"
+                    min={form.since || undefined}
+                    value={form.until}
+                    onChange={(e) => setForm({ ...form, until: e.target.value })}
+                  />
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="profile">规则集 Profile (可选)</Label>
                   <select
@@ -260,7 +268,7 @@ export default function NewVerification() {
                     }
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <option value="">-- 选择规则集 (默认 gcc-allocation) --</option>
+                    <option value="">{useManagedProject ? "沿用專案／階段規則" : "由驗證目標解析規則"}</option>
                     {profiles.map((p) => (
                       <option key={p.name} value={p.name}>
                         {p.name} {p.is_builtin ? "(内置)" : "(自定义)"}

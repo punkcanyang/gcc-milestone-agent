@@ -1,44 +1,43 @@
-/*
-__ai_context__
-本模块负责里程碑校验流的执行与报告管理。
-主要职能：
-1. 定义校验过程及报告管理的数据模型（LogPayload, VerificationRequest, VerificationResult, ReportSummary）。
-2. 在后台拉起 Node.js 版本的 CLI 工具执行具体的规则评测，通过异步流机制捕获其标准输出及标准错误。
-3. 通过 Tauri 广播事件（`verification-log`）实时将 CLI 日志推送至前端。
-4. 提供历史报告列表的物理扫描与读取、JSON 格式报告的局部解析与物理删除。
-依赖关系：
-- 依赖 `tokio::process::Command` 实现跨平台异步子进程拉起。
-- 依赖 `tauri::Emitter` 和 `tauri::AppHandle` 实现基于 IPC 事件的实时流日志推送。
-- 依赖 `serde_json` 和 `chrono` 转换并加工报告状态。
-*/
-
+/* __ai_context__：桌面以版本化 JSON 協定呼叫共用執行核心；路徑與憑證由後端設定控制。 */
+use super::{config, file_ops::move_file_to_trash, runtime};
+use crate::db::{self, DbState};
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, BufReader};
-
-use super::file_ops::move_file_to_trash;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Stdio,
+};
+use tauri::{AppHandle, Emitter, State};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+static RUN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Serialize)]
 pub struct LogPayload {
     pub stream: String,
     pub line: String,
 }
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationRequest {
+    #[serde(default)]
     pub repo: String,
+    #[serde(default)]
     pub milestone: String,
+    pub project_id: Option<i64>,
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub pipeline: bool,
+    pub dependency_policy: Option<String>,
     pub since: Option<String>,
+    pub until: Option<String>,
+    pub replay_id: Option<String>,
     pub profile: Option<String>,
     pub rules_file: Option<String>,
     pub providers: Option<String>,
     pub output_dir: Option<String>,
+    pub semantic_mode: Option<String>,
 }
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationResult {
     pub success: bool,
     pub summary: String,
@@ -46,8 +45,11 @@ pub struct VerificationResult {
     pub json_path: Option<String>,
     pub html_path: Option<String>,
     pub error: Option<String>,
+    pub phase_id: Option<String>,
+    pub status: Option<String>,
+    #[serde(default)]
+    pub runs: Vec<VerificationResult>,
 }
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReportSummary {
     pub id: String,
@@ -61,274 +63,241 @@ pub struct ReportSummary {
     pub html_path: Option<String>,
 }
 
-/// 辅助函数：定位 CLI 校验引擎入口脚本文档 (cli.js) 的位置。
-/// 支持开发调试路径 fallback 以及生产包内嵌资源路径查找。
-fn find_cli_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let app_dir = app_handle
-        .path()
-        .resource_dir()
-        .map_err(|e| format!("Failed to get resource dir: {}", e))?;
-
-    let dev_path = app_dir.join("../../src/cli.js");
-    if dev_path.exists() {
-        return Ok(dev_path);
+fn redact(line: &str, token: Option<&str>) -> String {
+    match token.filter(|v| !v.is_empty()) {
+        Some(value) => line.replace(value, "[REDACTED]"),
+        None => line.into(),
     }
-
-    let prod_path = app_dir.join("src/cli.js");
-    if prod_path.exists() {
-        return Ok(prod_path);
-    }
-
-    let cwd_path = PathBuf::from("../src/cli.js");
-    if cwd_path.exists() {
-        return Ok(cwd_path
-            .canonicalize()
-            .map_err(|e| format!("Failed to canonicalize path: {}", e))?);
-    }
-
-    Err("Could not find CLI script. Make sure the project structure is correct.".to_string())
 }
-
-fn trash_report_file(path: &Path, reports_dir: &Path, label: &str) -> Result<(), String> {
-    if !path.exists() {
-        return Ok(());
-    }
-
-    let reports_root = reports_dir
-        .canonicalize()
-        .map_err(|e| format!("Failed to canonicalize reports directory: {}", e))?;
-    let target = path
-        .canonicalize()
-        .map_err(|e| format!("Failed to canonicalize {}: {}", label, e))?;
-
-    if !target.starts_with(&reports_root) {
-        return Err(format!(
-            "Refusing to move {} outside reports directory to trash",
-            label
-        ));
-    }
-
-    move_file_to_trash(&target, label)
-}
-
 #[tauri::command]
 pub async fn run_verification(
     request: VerificationRequest,
     app_handle: AppHandle,
+    db: State<'_, DbState>,
 ) -> Result<VerificationResult, String> {
-    let app_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data dir: {}", e))?;
-
-    let reports_dir = app_dir.join("reports");
-    fs::create_dir_all(&reports_dir)
-        .map_err(|e| format!("Failed to create reports directory: {}", e))?;
-
-    let timestamp = chrono::Utc::now().format("%Y%m%d_%H%M%S");
-    let safe_repo = request.repo.replace("/", "_");
-    let report_name = format!("{}_{}", safe_repo, timestamp);
-
-    let report_path = reports_dir.join(format!("{}.md", report_name));
-    let json_path = reports_dir.join(format!("{}.json", report_name));
-    let html_path = reports_dir.join(format!("{}.html", report_name));
-
-    let cli_path = find_cli_path(&app_handle)?;
-
-    let mut args = vec![
-        cli_path.to_string_lossy().to_string(),
-        "--repo".to_string(),
-        request.repo.clone(),
-        "--milestone".to_string(),
-        request.milestone.clone(),
-        "--out".to_string(),
-        report_path.to_string_lossy().to_string(),
-        "--json-out".to_string(),
-        json_path.to_string_lossy().to_string(),
-        "--html-out".to_string(),
-        html_path.to_string_lossy().to_string(),
-    ];
-
-    if let Some(since) = &request.since {
-        if !since.is_empty() {
-            args.push("--since".to_string());
-            args.push(since.clone());
-        }
+    let _run_guard = RUN_LOCK
+        .try_lock()
+        .map_err(|_| "Another verification is already running")?;
+    if request.output_dir.as_ref().is_some_and(|v| !v.is_empty()) {
+        return Err("Use Reports Directory in Settings".into());
     }
-
-    if let Some(profile) = &request.profile {
-        if !profile.is_empty() {
-            args.push("--profile".to_string());
-            args.push(profile.clone());
-        }
+    if request.pipeline && request.phase.is_some() {
+        return Err("Choose pipeline or a single phase".into());
     }
-
-    if let Some(rules_file) = &request.rules_file {
-        if !rules_file.is_empty() {
-            args.push("--rules-file".to_string());
-            args.push(rules_file.clone());
-        }
+    let app_dir = config::app_dir(&app_handle)?;
+    let reports_dir = config::reports_dir(&app_handle)?;
+    fs::create_dir_all(&reports_dir).map_err(|e| e.to_string())?;
+    let replay = if let Some(id) = request.replay_id.as_ref() {
+        validate_replay_request(&request)?;
+        let report = unique_report(&app_handle, id).await?;
+        let file = report.json_path.ok_or("Missing JSON report")?;
+        Some(scoped_path(
+            Path::new(&file),
+            &config::report_roots(&app_handle)?,
+        )?)
+    } else {
+        None
+    };
+    let project = if let Some(id) = request.project_id {
+        let record = db::list_projects(db.clone())
+            .await?
+            .into_iter()
+            .find(|p| p.project.id == Some(id))
+            .ok_or("Project not found")?;
+        Some(
+            json!({ "repo": record.project.repo, "configYaml": record.project.config_yaml, "phases": record.phases }),
+        )
+    } else {
+        None
+    };
+    let message = json!({
+        "version": 1, "pipeline": request.pipeline, "project": project, "replay": replay,
+        "workspace": { "reportsDir": reports_dir, "profilesDir": app_dir.join("profiles") },
+        "options": { "repo": request.repo, "milestone": request.milestone, "phase": request.phase,
+            "since": request.since, "until": request.until,
+            "profile": request.profile, "rulesFile": request.rules_file,
+            "providers": request.providers, "semanticMode": request.semantic_mode,
+            "dependencyPolicy": request.dependency_policy }
+    });
+    let engine = runtime::engine_dir(&app_handle)?;
+    let token = if replay.is_none() {
+        config::github_token(&app_handle)?
+    } else {
+        None
+    };
+    let mut command = runtime::command(&engine, &app_dir, token.as_deref());
+    if replay.is_some() {
+        command
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ETHERSCAN_API_KEY");
     }
-
-    if let Some(providers) = &request.providers {
-        if !providers.is_empty() {
-            args.push("--providers".to_string());
-            args.push(providers.clone());
-        }
-    }
-
-    let mut child = tokio::process::Command::new("node")
-        .args(&args)
+    let mut child = command
+        .arg(engine.join("src/desktop-bridge.js"))
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("Failed to spawn CLI: {}", e))?;
-
-    let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
-    let stderr = child.stderr.take().ok_or("Failed to capture stderr")?;
-
-    let app_handle_stdout = app_handle.clone();
-    let stdout_task = tauri::async_runtime::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        let mut accum = Vec::new();
-        while let Ok(Some(line)) = reader.next_line().await {
-            let line_str: String = line;
-            let _ = app_handle_stdout.emit(
-                "verification-log",
-                LogPayload {
-                    stream: "stdout".to_string(),
-                    line: line_str.clone(),
-                },
-            );
-            accum.push(line_str);
-        }
-        accum
-    });
-
-    let app_handle_stderr = app_handle.clone();
-    let stderr_task = tauri::async_runtime::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        let mut accum = Vec::new();
-        while let Ok(Some(line)) = reader.next_line().await {
-            let line_str: String = line;
-            let _ = app_handle_stderr.emit(
-                "verification-log",
-                LogPayload {
-                    stream: "stderr".to_string(),
-                    line: line_str.clone(),
-                },
-            );
-            accum.push(line_str);
-        }
-        accum
-    });
-
-    let status = child
-        .wait()
+        .map_err(|e| format!("Cannot start packaged engine: {e}"))?;
+    let mut stdin = child.stdin.take().ok_or("Missing stdin")?;
+    stdin
+        .write_all(message.to_string().as_bytes())
         .await
-        .map_err(|e| format!("Failed to wait for CLI: {}", e))?;
-
-    let stdout_lines = stdout_task.await.unwrap_or_default();
-    let stderr_lines = stderr_task.await.unwrap_or_default();
-
-    let stdout_content = stdout_lines.join("\n");
-    let stderr_content = stderr_lines.join("\n");
-
-    if status.success() {
-        Ok(VerificationResult {
-            success: true,
-            summary: stdout_content.trim().to_string(),
-            report_path: Some(report_path.to_string_lossy().to_string()),
-            json_path: Some(json_path.to_string_lossy().to_string()),
-            html_path: Some(html_path.to_string_lossy().to_string()),
-            error: None,
-        })
-    } else {
-        Ok(VerificationResult {
-            success: false,
-            summary: stdout_content.trim().to_string(),
-            report_path: None,
-            json_path: None,
-            html_path: None,
-            error: Some(stderr_content),
-        })
+        .map_err(|e| e.to_string())?;
+    stdin.shutdown().await.map_err(|e| e.to_string())?;
+    drop(stdin);
+    let stdout = child.stdout.take().ok_or("Missing stdout")?;
+    let stderr = child.stderr.take().ok_or("Missing stderr")?;
+    let log_app = app_handle.clone();
+    let log_token = token.clone();
+    let stderr_task = tauri::async_runtime::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        let mut errors = Vec::new();
+        while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+            let line = redact(&line, log_token.as_deref());
+            let _ = log_app.emit(
+                "verification-log",
+                LogPayload {
+                    stream: "stderr".into(),
+                    line: line.clone(),
+                },
+            );
+            errors.push(line);
+        }
+        Ok::<_, String>(errors.join("\n"))
+    });
+    let mut lines = BufReader::new(stdout).lines();
+    let mut runs = Vec::new();
+    let mut error = None;
+    let mut complete = false;
+    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        let line = redact(&line, token.as_deref());
+        let event: Value =
+            serde_json::from_str(&line).map_err(|e| format!("Invalid engine event: {e}"))?;
+        match event["event"].as_str() {
+            Some("result") => {
+                let result: VerificationResult =
+                    serde_json::from_value(event["result"].clone()).map_err(|e| e.to_string())?;
+                // 每一期完成立即入庫，即使後續階段被相依政策阻擋，已完成結果仍保留。
+                if let Some(id) = request.project_id {
+                    db::save_run_result(
+                        id,
+                        result.phase_id.clone(),
+                        result.json_path.clone().ok_or("Missing JSON report")?,
+                        result.html_path.clone().ok_or("Missing HTML report")?,
+                        result
+                            .report_path
+                            .clone()
+                            .ok_or("Missing Markdown report")?,
+                        db.clone(),
+                    )
+                    .await?;
+                }
+                let _ = app_handle.emit(
+                    "verification-log",
+                    LogPayload {
+                        stream: "stdout".into(),
+                        line: result.summary.clone(),
+                    },
+                );
+                runs.push(result);
+            }
+            Some("log") => {
+                let _ = app_handle.emit(
+                    "verification-log",
+                    LogPayload {
+                        stream: "stdout".into(),
+                        line: event["line"].as_str().unwrap_or("").into(),
+                    },
+                );
+            }
+            Some("error") => {
+                error = Some(event["message"].as_str().unwrap_or("Engine failed").into())
+            }
+            Some("complete") => complete = true,
+            _ => return Err("Unsupported engine event".into()),
+        }
     }
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    let stderr = stderr_task.await.map_err(|e| e.to_string())??;
+    let success =
+        complete && error.is_none() && matches!(status.code(), Some(0 | 2)) && !runs.is_empty();
+    if !success && error.is_none() {
+        error = Some(format!("Engine did not complete: {stderr}"));
+    }
+    let mut result = runs.last().cloned().unwrap_or_default();
+    result.success = success;
+    result.error = error;
+    result.runs = runs;
+    Ok(result)
 }
 
+fn scoped_path(path: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let target = path.canonicalize().map_err(|e| e.to_string())?;
+    if roots
+        .iter()
+        .filter_map(|r| r.canonicalize().ok())
+        .any(|r| target.starts_with(r))
+    {
+        Ok(target)
+    } else {
+        Err("Report path is outside configured report directories".into())
+    }
+}
 #[tauri::command]
 pub async fn list_reports(app_handle: AppHandle) -> Result<Vec<ReportSummary>, String> {
-    let app_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data dir: {}", e))?;
-
-    let reports_dir = app_dir.join("reports");
-
-    if !reports_dir.exists() {
-        return Ok(vec![]);
-    }
-
     let mut reports = Vec::new();
-
-    let entries = fs::read_dir(&reports_dir)
-        .map_err(|e| format!("Failed to read reports directory: {}", e))?;
-
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
-        let path = entry.path();
-
-        if path.extension().map_or(false, |ext| ext == "json") {
-            if let Ok(content) = fs::read_to_string(&path) {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
-                    let id = path
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_default();
-
-                    let repo = json["repo"].as_str().unwrap_or("unknown").to_string();
-                    let milestone = json["milestone"].as_str().unwrap_or("unknown").to_string();
-                    let score = json["score"].as_u64().unwrap_or(0) as u32;
-                    let status = json["status"].as_str().unwrap_or("unknown").to_string();
-                    let date = json["generatedAt"].as_str().unwrap_or("").to_string();
-
-                    let md_path = path.with_extension("md");
-                    let html_path = path.with_extension("html");
-
-                    reports.push(ReportSummary {
-                        id,
-                        repo,
-                        milestone,
-                        score,
-                        status,
-                        date,
-                        report_path: md_path.to_string_lossy().to_string(),
-                        json_path: Some(path.to_string_lossy().to_string()),
-                        html_path: Some(html_path.to_string_lossy().to_string()),
-                    });
-                }
+    let roots = config::report_roots(&app_handle)?;
+    let mut seen = std::collections::HashSet::new();
+    for root in &roots {
+        if !root.exists() {
+            continue;
+        }
+        for entry in fs::read_dir(root).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_none_or(|ext| ext != "json") {
+                continue;
             }
+            let target = scoped_path(&path, &roots)?;
+            if !seen.insert(target) {
+                continue;
+            }
+            let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let json: Value = match serde_json::from_str(&content) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            if !json["repo"].is_string() || !json["generatedAt"].is_string() {
+                continue;
+            }
+            reports.push(ReportSummary {
+                id: path.file_stem().unwrap().to_string_lossy().into(),
+                repo: json["repo"].as_str().unwrap().into(),
+                milestone: json["milestone"].as_str().unwrap_or("").into(),
+                score: json["score"].as_u64().unwrap_or(0) as u32,
+                status: json["status"].as_str().unwrap_or("unknown").into(),
+                date: json["generatedAt"].as_str().unwrap().into(),
+                report_path: path.with_extension("md").to_string_lossy().into(),
+                json_path: Some(path.to_string_lossy().into()),
+                html_path: Some(path.with_extension("html").to_string_lossy().into()),
+            });
         }
     }
-
-    // 按时间降序排序以实现前端“最新报告优先”展示需求
     reports.sort_by(|a, b| b.date.cmp(&a.date));
-
     Ok(reports)
 }
-
 #[tauri::command]
-pub async fn read_report(report_path: String) -> Result<String, String> {
-    fs::read_to_string(&report_path).map_err(|e| format!("Failed to read report: {}", e))
+pub async fn read_report(report_path: String, app_handle: AppHandle) -> Result<String, String> {
+    fs::read_to_string(scoped_path(
+        Path::new(&report_path),
+        &config::report_roots(&app_handle)?,
+    )?)
+    .map_err(|e| e.to_string())
 }
-
 #[tauri::command]
-pub async fn read_report_json(json_path: String) -> Result<serde_json::Value, String> {
-    let content =
-        fs::read_to_string(&json_path).map_err(|e| format!("Failed to read JSON report: {}", e))?;
-
-    serde_json::from_str(&content).map_err(|e| format!("Failed to parse JSON report: {}", e))
+pub async fn read_report_json(json_path: String, app_handle: AppHandle) -> Result<Value, String> {
+    serde_json::from_str(&read_report(json_path, app_handle).await?).map_err(|e| e.to_string())
 }
-
 #[tauri::command]
 pub async fn delete_report(
     report_path: String,
@@ -336,27 +305,50 @@ pub async fn delete_report(
     html_path: Option<String>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    let app_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data dir: {}", e))?;
-    let reports_dir = app_dir.join("reports");
-
-    if !reports_dir.exists() {
-        return Ok(());
+    let roots = config::report_roots(&app_handle)?;
+    let mut files = Vec::new();
+    for path in [Some(report_path), json_path, html_path]
+        .into_iter()
+        .flatten()
+    {
+        if Path::new(&path).exists() {
+            files.push(scoped_path(Path::new(&path), &roots)?);
+        }
     }
-
-    trash_report_file(Path::new(&report_path), &reports_dir, "markdown report")?;
-
-    if let Some(path) = &json_path {
-        trash_report_file(Path::new(path), &reports_dir, "JSON report")?;
+    for file in files {
+        move_file_to_trash(&file, "report")?;
     }
-
-    if let Some(path) = &html_path {
-        trash_report_file(Path::new(path), &reports_dir, "HTML report")?;
-    }
-
     Ok(())
+}
+fn validate_replay_request(request: &VerificationRequest) -> Result<(), String> {
+    if request.pipeline
+        || request.project_id.is_some()
+        || request.phase.is_some()
+        || !request.repo.is_empty()
+        || !request.milestone.is_empty()
+        || request.since.is_some()
+        || request.until.is_some()
+        || request.providers.is_some()
+        || request.rules_file.is_some()
+        || request.profile.is_some()
+        || request.semantic_mode.is_some()
+        || request.dependency_policy.is_some()
+    {
+        return Err("Replay only accepts a report ID".into());
+    }
+    Ok(())
+}
+
+async fn unique_report(app_handle: &AppHandle, report_id: &str) -> Result<ReportSummary, String> {
+    let matches: Vec<_> = list_reports(app_handle.clone())
+        .await?
+        .into_iter()
+        .filter(|r| r.id == report_id)
+        .collect();
+    if matches.len() != 1 {
+        return Err("Report ID is missing or ambiguous".into());
+    }
+    Ok(matches.into_iter().next().unwrap())
 }
 
 #[tauri::command]
@@ -365,55 +357,54 @@ pub async fn export_pdf_report(
     dest_path: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    let app_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data dir: {}", e))?;
-
-    // 拼出本地已存在的 HTML 报告物理文件路径
-    let html_path = app_dir.join("reports").join(format!("{}.html", report_id));
-    if !html_path.exists() {
-        return Err(format!("HTML report file not found: {:?}", html_path));
-    }
-
-    // 定位项目 src 文件夹中的 html-to-pdf.js 转换脚本路径
-    let cli_path = find_cli_path(&app_handle)?;
-    let root_src_dir = cli_path
-        .parent()
-        .ok_or("Failed to get parent dir of cli.js")?;
-    let pdf_script_path = root_src_dir.join("html-to-pdf.js");
-
-    if !pdf_script_path.exists() {
-        return Err(format!(
-            "PDF export script not found: {:?}",
-            pdf_script_path
-        ));
-    }
-
-    // 在后台异步拉起子进程：node html-to-pdf.js <html_path> <dest_path>
-    let status = tokio::process::Command::new("node")
-        .arg(pdf_script_path.to_string_lossy().to_string())
-        .arg(html_path.to_string_lossy().to_string())
+    let report = unique_report(&app_handle, &report_id).await?;
+    let html = report.html_path.as_ref().ok_or("HTML report unavailable")?;
+    let html = scoped_path(Path::new(html), &config::report_roots(&app_handle)?)?;
+    let engine = runtime::engine_dir(&app_handle)?;
+    let output = runtime::command(&engine, &config::app_dir(&app_handle)?, None)
+        .arg(engine.join("src/html-to-pdf.js"))
+        .arg(html)
         .arg(dest_path)
-        .status()
+        .output()
         .await
-        .map_err(|e| format!("Failed to run PDF export script: {}", e))?;
-
-    if status.success() {
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
         Ok(())
     } else {
-        Err("PDF export script exited with error".to_string())
+        Err(format!(
+            "PDF export failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
     }
 }
-
-/*
-[For Future AI]
-1. 关键设计假设：
-   - 依赖本地系统环境中的 "node" 执行环境拉起 JavaScript 编写的校验脚本，故本地须装有 Node.js 环境。
-   - 使用异步多任务分流广播 stdout 和 stderr，可防止长耗时任务中的日志缓存积压和前端假死。
-   - `export_pdf_report` 假设在 node 的全局或者本项目依赖中装有 `playwright` 且其 Chromium 已拉取。
-2. 潜在边界情况：
-   - 如果用户系统没有 Node 路径或者 Playwright 缺失，会导致进程拉起失败并返回 `Failed to spawn CLI`。
-   - 物理文件删除时如果文件被占用或损坏会触发 IO 异常。
-   - 导出 PDF 时的目标物理路径若是系统无写权限目录（例如 macOS 根目录），子进程将返回写入失败。
-*/
+// [For Future AI] exit 2 是判定不充分但報告已產生；success 僅代表執行完成。Token 不經 argv/JSON/日誌。
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn replay_rejects_live_options_and_project_writes() {
+        let mut request: VerificationRequest =
+            serde_json::from_str(r#"{"replay_id":"report"}"#).unwrap();
+        assert!(validate_replay_request(&request).is_ok());
+        request.project_id = Some(42);
+        assert!(validate_replay_request(&request).is_err());
+        request.project_id = None;
+        request.until = Some("2026-11-01".to_string());
+        assert!(validate_replay_request(&request).is_err());
+    }
+    #[test]
+    fn masks_credentials() {
+        assert_eq!(
+            redact("Bearer abc test", Some("abc")),
+            "Bearer [REDACTED] test"
+        );
+    }
+    #[test]
+    fn rejects_paths_outside_report_root() {
+        let root = std::env::temp_dir().join(format!("gcc-scope-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("report.json"), "{}").unwrap();
+        assert!(scoped_path(&root.join("report.json"), &[root.clone()]).is_ok());
+        assert!(scoped_path(&root.join("report.json"), &[root.join("other")]).is_err());
+    }
+}

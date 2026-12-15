@@ -22,7 +22,7 @@ import * as api from "../lib/api";
 import type { ProfileSummary, ProfileRule } from "../lib/types";
 
 export default function ProfilesPage() {
-  const { profiles, isLoadingProfiles, loadProfiles, saveProfile, deleteProfile } = useStore();
+  const { profiles, isLoadingProfiles, profilesError, loadProfiles, saveProfile, deleteProfile } = useStore();
   const [selectedProfile, setSelectedProfile] = useState<ProfileSummary | null>(null);
 
   // Form states for the currently selected profile
@@ -243,6 +243,7 @@ export default function ProfilesPage() {
 
   return (
     <div className="space-y-6">
+      {profilesError && <p role="alert" className="text-destructive">無法載入規則：{profilesError}</p>}
       {/* Top Title Bar */}
       <div className="flex items-center justify-between">
         <div>
@@ -474,6 +475,8 @@ export default function ProfilesPage() {
                           <div className="space-y-2">
                             <Label className="text-xs">触发匹配关键词 (Keywords)</Label>
                             <div className="flex flex-wrap gap-1.5 p-2 border rounded-md bg-background/50 min-h-[38px] items-center">
+                              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={rule.required !== false} disabled={selectedProfile?.is_builtin} onChange={(e) => handleUpdateRule(idx, "required", e.target.checked)} />必要規則</label>
+                              {rule.condition && <div className="text-xs"><p>型別化驗收條件（可在 YAML 模式編輯）</p><pre>{JSON.stringify(rule.condition, null, 2)}</pre></div>}
                               {rule.keywords.length === 0 ? (
                                 <span className="text-[11px] text-muted-foreground px-1">无匹配词</span>
                               ) : (

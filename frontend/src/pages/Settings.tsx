@@ -28,6 +28,7 @@ export default function SettingsPage() {
     reports_dir: "reports",
     github_token: "",
   });
+  const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "success" | "error">("idle");
 
@@ -37,13 +38,14 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (config) {
-      setForm(config);
+      setForm({ ...config, github_token: "", clear_github_token: false });
     }
   }, [config]);
 
   const handleSave = async () => {
     setIsSaving(true);
     setSaveStatus("idle");
+    setSaveError("");
 
     try {
       await saveConfig(form);
@@ -51,6 +53,7 @@ export default function SettingsPage() {
       setTimeout(() => setSaveStatus("idle"), 3000);
     } catch (error) {
       setSaveStatus("error");
+      setSaveError(String(error));
     } finally {
       setIsSaving(false);
     }
@@ -93,7 +96,7 @@ export default function SettingsPage() {
       });
       if (srcPath && typeof srcPath === "string") {
         const confirmRestore = confirm(
-          "⚠️ 警告: 恢复备份将会覆盖当前的数据库文件，该操作不可逆，您的现有数据将会被全部替换！\n\n确定要继续吗？"
+          "還原前會驗證備份，並保存目前資料庫副本；成功後將以備份內容替換現有資料。\n\n确定要继续吗？"
         );
         if (confirmRestore) {
           await api.restoreDatabase(srcPath);
@@ -139,7 +142,7 @@ export default function SettingsPage() {
             <Input
               id="github_token"
               type="password"
-              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              placeholder="留白保留現有 Token；輸入以替換"
               value={form.github_token || ""}
               onChange={(e) =>
                 setForm({ ...form, github_token: e.target.value })
@@ -158,11 +161,12 @@ export default function SettingsPage() {
             </p>
           </div>
 
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.clear_github_token || false} onChange={(e) => setForm({ ...form, clear_github_token: e.target.checked, github_token: "" })} />清除已儲存的 Token</label>
           <div className="flex items-center gap-2">
-            <Badge variant={form.github_token ? "default" : "secondary"}>
-              {form.github_token ? "Token configured" : "No token"}
+            <Badge variant={config?.token_configured ? "default" : "secondary"}>
+              {config?.token_configured ? "Token configured" : "No token"}
             </Badge>
-            {!form.github_token && (
+            {!config?.token_configured && (
               <span className="text-sm text-muted-foreground">
                 Using unauthenticated access (60 req/hr)
               </span>
@@ -194,7 +198,7 @@ export default function SettingsPage() {
               }
             />
             <p className="text-sm text-muted-foreground">
-              Relative path for storing verification reports
+              相對路徑以應用程式資料目錄為基準，也可填絕對路徑。變更後仍可查閱舊目錄的報告。
             </p>
           </div>
         </CardContent>
@@ -303,7 +307,7 @@ export default function SettingsPage() {
         {saveStatus === "error" && (
           <div className="flex items-center gap-2 text-red-500">
             <AlertCircle className="h-4 w-4" />
-            <span className="text-sm">Failed to save settings</span>
+            <span className="text-sm">儲存失敗：{saveError}</span>
           </div>
         )}
       </div>

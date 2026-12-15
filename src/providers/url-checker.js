@@ -9,6 +9,8 @@
  */
 import { EVIDENCE_TYPES, PROVIDER_SOURCES, githubFetch } from './types.js';
 
+import { publicRequest } from './public-network.js';
+
 const GITHUB_API = 'https://api.github.com';
 
 // WHY: 限制最大檢查 URL 數量，避免對外部服務造成過多請求
@@ -48,14 +50,14 @@ async function checkUrl(url) {
     const timeout = setTimeout(() => controller.abort(), URL_CHECK_TIMEOUT_MS);
 
     try {
-        const res = await fetch(url, {
+        const res = await publicRequest(url, {
             method: 'HEAD',
             signal: controller.signal,
-            redirect: 'follow',
+            timeoutMs: URL_CHECK_TIMEOUT_MS,
             headers: { 'User-Agent': 'gcc-milestone-agent' }
         });
         clearTimeout(timeout);
-        return { url, reachable: res.ok, httpStatus: res.status };
+        return { url, reachable: res.status >= 200 && res.status < 300, httpStatus: res.status };
     } catch (error) {
         clearTimeout(timeout);
         return { url, reachable: false, httpStatus: 0, error: error.message };
@@ -86,7 +88,8 @@ const urlCheckerProvider = {
             if (readmeData && readmeData.content) {
                 readmeText = Buffer.from(readmeData.content, 'base64').toString('utf8');
             }
-        } catch {
+        } catch (error) {
+            if (error.status !== 404) throw error;
             // WHY: 沒有 README 的 repo，回傳空結果
             return {
                 items: [],
@@ -120,6 +123,7 @@ const urlCheckerProvider = {
             body: `link url ${r.reachable ? 'reachable' : 'unreachable'} (HTTP ${r.httpStatus})`,
             url: r.url,
             metadata: {
+                error: r.error,
                 reachable: r.reachable,
                 httpStatus: r.httpStatus
             }
@@ -137,7 +141,9 @@ const urlCheckerProvider = {
             metadata: {
                 totalChecked: results.length,
                 reachableCount,
-                reachableRate
+                reachableRate,
+                collectionStatus: results.some(r => r.error) ? 'partial' : 'complete',
+                reason: results.filter(r => r.error).map(r => r.error).join('; ')
             }
         };
     }

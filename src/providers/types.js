@@ -54,7 +54,8 @@ export const PROVIDER_SOURCES = {
  * @typedef {Object} CollectContext
  * @property {string} owner - GitHub repo owner
  * @property {string} name - GitHub repo name
- * @property {string|null} sinceIso - ISO 日期過濾（可選）
+ * @property {string|null} sinceIso - ISO 起始時間（含）
+ * @property {string|null} [untilIso] - ISO 結束時間（含）
  * @property {string|null} token - GitHub/API token（可選）
  * @property {Object} [options] - provider 特有選項
  */
@@ -90,67 +91,34 @@ async function sleep(ms) {
  * @param {number} [options.retries] - 最大重試次數（預設 2）
  * @returns {Promise<any>} - 解析後的 JSON
  */
-export async function fetchWithRetry(url, { headers = {}, retries = 2 } = {}) {
-    for (let attempt = 0; attempt <= retries; attempt += 1) {
+async function requestJson(url, { headers = {}, retries = 2, returnHeaders = false, timeoutMs = 15000 } = {}) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
         try {
-            const res = await fetch(url, { headers });
-            if (res.ok) return res.json();
-
-            const body = await res.text();
-            const retriable = res.status >= 500 || res.status === 429;
-            if (!retriable || attempt === retries) {
-                throw new Error(`HTTP ${res.status} ${res.statusText}: ${body.slice(0, 300)}`);
-            }
-            const retryAfter = Number(res.headers.get('retry-after') || '0');
-            // WHY: 括號明確表達意圖 — 優先使用 retry-after，否則使用遞增退避
-            await sleep((retryAfter || (1 + attempt)) * 1000);
-        } catch (error) {
-            if (attempt === retries) throw error;
-            await sleep((attempt + 1) * 1000);
-        }
-    }
-
-    throw new Error('Unexpected fetchWithRetry flow');
-}
-
-/**
- * WHY: GitHub API 專用的 fetch 包裝，自動添加認證和 User-Agent headers
- * 多個 GitHub provider 共用此函數
- *
- * @param {string} url - GitHub API URL
- * @param {string|null} token - GitHub PAT（可選）
- * @param {{ retries?: number, returnHeaders?: boolean }} [options] - 選項
- * @returns {Promise<any>} - 預設返回 JSON，若 returnHeaders=true 則返回 { data, headers }}
- */
-export async function githubFetch(url, token, { retries = 2, returnHeaders = false } = {}) {
-    const headers = {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'gcc-milestone-agent'
-    };
-    if (token) headers.Authorization = `Bearer ${token}`;
-
-    for (let attempt = 0; attempt <= retries; attempt += 1) {
-        try {
-            const res = await fetch(url, { headers });
+            const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
             if (res.ok) {
                 const data = await res.json();
                 return returnHeaders ? { data, headers: res.headers } : data;
             }
-
             const body = await res.text();
-            const retriable = res.status >= 500 || res.status === 429;
-            if (!retriable || attempt === retries) {
-                throw new Error(`HTTP ${res.status} ${res.statusText}: ${body.slice(0, 300)}`);
-            }
-            const retryAfter = Number(res.headers.get('retry-after') || '0');
-            await sleep((retryAfter || (1 + attempt)) * 1000);
+            const error = new Error(`HTTP ${res.status} ${res.statusText}: ${body.slice(0, 300)}`);
+            error.status = res.status;
+            error.retryAfter = Math.min(30, Math.max(0, Number(res.headers.get('retry-after')) || 0));
+            throw error;
         } catch (error) {
-            if (attempt === retries) throw error;
-            await sleep((attempt + 1) * 1000);
+            if (attempt === retries || (error.status && error.status !== 429 && error.status < 500)) throw error;
+            await sleep((error.retryAfter || attempt + 1) * 1000);
         }
     }
+}
 
-    throw new Error('Unexpected githubFetch flow');
+export async function fetchWithRetry(url, options = {}) {
+    return requestJson(url, options);
+}
+
+export async function githubFetch(url, token, options = {}) {
+    const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'gcc-milestone-agent' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return requestJson(url, { ...options, headers });
 }
 
 /**
@@ -167,17 +135,20 @@ export async function githubFetchWithHeaders(url, token, retries = 2) {
 }
 
 /**
- * WHY: 時間窗口過濾器，多個 provider 需要過濾 since 日期之後的資料
+ * WHY: 事件時間的範圍兩端皆包含；未限制區間時保留原始證據。
  *
  * @param {string|null} sinceIso - ISO 日期字串
+ * @param {string|null} [untilIso] - ISO 日期字串
  * @returns {function(string|null): boolean}
  */
-export function makeTimeFilter(sinceIso) {
-    const sinceTs = sinceIso ? new Date(sinceIso).getTime() : null;
+export function makeTimeFilter(sinceIso, untilIso) {
+    if (!sinceIso && !untilIso) return () => true;
+    const start = sinceIso ? Date.parse(sinceIso) : -Infinity;
+    const end = untilIso ? Date.parse(untilIso) : Infinity;
+    if (!(start <= end)) throw new Error('Invalid time range: since must be on or before until');
     return (dateText) => {
-        if (!sinceTs) return true;
-        if (!dateText) return false;
-        return new Date(dateText).getTime() >= sinceTs;
+        const timestamp = Date.parse(dateText);
+        return timestamp >= start && timestamp <= end;
     };
 }
 

@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert';
 import { EVIDENCE_TYPES, PROVIDER_SOURCES, githubFetch } from './types.js';
+import { collectRestPages, paginationMetadata } from './github-pagination.js';
 
 const GITHUB_API = 'https://api.github.com';
 
@@ -26,14 +27,14 @@ const githubCommunityProvider = {
     async collect({ owner, name, token }) {
         const base = `${GITHUB_API}/repos/${owner}/${name}`;
 
-        const [repoData, contributorsRaw] = await Promise.all([
+        const [repoData, contributors] = await Promise.all([
             githubFetch(base, token),
-            githubFetch(`${base}/contributors?per_page=100`, token)
+            collectRestPages(`${base}/contributors?per_page=100`, token, { resourceName: 'contributors' })
         ]);
 
         // WHY: repo endpoint 回傳 object，contributors 回傳 array
         assert(repoData && typeof repoData === 'object', `Expected object from repo API, got ${typeof repoData}`);
-        assert(Array.isArray(contributorsRaw), `Expected array from contributors API, got ${typeof contributorsRaw}`);
+        const contributorsRaw = contributors.data;
 
         const stars = repoData.stargazers_count || 0;
         const forks = repoData.forks_count || 0;
@@ -81,7 +82,7 @@ const githubCommunityProvider = {
                 repository: [repoData.html_url || `https://github.com/${owner}/${name}`],
                 contributors: topContributors.slice(0, 5).map((c) => c.html_url || `https://github.com/${c.login}`)
             },
-            metadata: { stars, forks, watchers, contributorCount, openIssues }
+            metadata: { stars, forks, watchers, contributorCount, openIssues, ...paginationMetadata({ contributors }) }
         };
     }
 };
@@ -92,7 +93,7 @@ export default githubCommunityProvider;
  * [For Future AI]
  * 1. 關鍵假設：
  *    - repo endpoint 不需要 since 過濾（社群指標是累計值）
- *    - contributors API 最多回傳 100 位（無分頁）
+ *    - contributors 逐頁計數，截斷時標記 partial；展示只列前五人
  *    - subscribers_count 才是真正的 "watchers"（GitHub API 名稱混淆）
  * 2. 潛在邊界情況：
  *    - 私有 repo 沒有 token 時會 403

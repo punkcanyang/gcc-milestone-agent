@@ -76,12 +76,16 @@ export async function collectFromProviders(providerNames, ctx) {
     // WHY: 所有 provider 並行收集，提升效率
     const results = await Promise.all(
         providers.map(async (p) => {
+            const startedAt = new Date().toISOString();
             try {
+                const requiredOption = { 'discord-api': 'discordInvite', 'telegram-group': 'telegramGroup', 'twitter-browser': 'twitterHandle', 'etherscan-api': 'contractAddress', 'article-crawler': 'articleUrls' }[p.name];
+                if (requiredOption && !ctx.options?.[requiredOption]?.length) throw new Error(`Missing provider option: ${requiredOption}`);
                 const result = await p.collect(ctx);
-                return { name: p.name, result, error: null };
+                if (result.metadata?.error) throw new Error(result.metadata.error);
+                return { name: p.name, result, error: null, startedAt, completedAt: new Date().toISOString() };
             } catch (error) {
                 // WHY: 單個 provider 失敗不應阻塞其他 provider
-                return { name: p.name, result: null, error };
+                return { name: p.name, result: null, error, startedAt, completedAt: new Date().toISOString() };
             }
         })
     );
@@ -91,12 +95,18 @@ export async function collectFromProviders(providerNames, ctx) {
     const allLinks = {};
     const providerMeta = {};
     const errors = [];
+    const statuses = {};
 
-    for (const { name, result, error } of results) {
+    const timings = {};
+    for (const { name, result, error, startedAt, completedAt } of results) {
+        timings[name] = { startedAt, completedAt };
         if (error) {
             errors.push({ provider: name, message: error.message });
+            statuses[name] = 'failed';
             continue;
         }
+        statuses[name] = result.metadata?.collectionStatus || (result.items.length ? 'complete' : 'empty');
+        if (statuses[name] === 'partial') errors.push({ provider: name, message: result.metadata?.reason || 'Some evidence could not be collected' });
         allItems.push(...result.items);
         allCounts[name] = result.counts;
         allLinks[name] = result.links;
@@ -110,6 +120,8 @@ export async function collectFromProviders(providerNames, ctx) {
         counts: allCounts,
         links: allLinks,
         providerMeta,
+        statuses,
+        timings,
         errors
     };
 }

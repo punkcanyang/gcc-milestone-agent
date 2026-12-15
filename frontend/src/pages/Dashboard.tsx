@@ -41,6 +41,7 @@ const COLORS = {
   met: "#22c55e",
   partially_met: "#f59e0b",
   not_met: "#ef4444",
+  inconclusive: "#64748b",
   failed: "#ef4444",
   pending: "#94a3b8",
 };
@@ -157,29 +158,12 @@ export default function Dashboard() {
   };
 
   // Run a quick verification for a project's phase
-  const handleQuickCheck = async (projectId: number, repo: string, phaseId: string, profile?: string) => {
+  const handleQuickCheck = async (projectId: number, _repo: string, phaseId: string, _profile?: string) => {
     if (isRunning) return;
     setCheckingPhase({ projectId, phaseId });
     setIsConsoleOpen(true);
 
-    const profileSummary = profiles.find((p) => p.name === profile);
-    const request: VerificationRequest = {
-      repo,
-      milestone: `Verification for Phase ${phaseId}`,
-      providers: "github-api",
-    };
-
-    if (profileSummary) {
-      if (profileSummary.is_builtin) {
-        request.profile = profileSummary.name;
-      } else {
-        request.rules_file = profileSummary.file_path;
-      }
-    } else if (profile) {
-      request.profile = profile;
-    } else {
-      request.profile = "gcc-allocation";
-    }
+    const request: VerificationRequest = { repo: "", milestone: "" };
 
     try {
       const result = await runVerification(
@@ -207,6 +191,7 @@ export default function Dashboard() {
   let passedRuns = 0;
   let partialRuns = 0;
   let failedRuns = 0;
+  let inconclusiveRuns = 0;
   let totalScores = 0;
 
   const parsedReports = reports.map((r) => {
@@ -214,6 +199,7 @@ export default function Dashboard() {
     totalScores += r.score;
     if (r.status === "met") passedRuns += 1;
     else if (r.status === "partially_met") partialRuns += 1;
+    else if (r.status === "inconclusive") inconclusiveRuns += 1;
     else failedRuns += 1;
 
     return {
@@ -243,6 +229,7 @@ export default function Dashboard() {
     { name: "Met", value: passedRuns, color: COLORS.met },
     { name: "Partially Met", value: partialRuns, color: COLORS.partially_met },
     { name: "Not Met", value: failedRuns, color: COLORS.failed },
+    { name: "待確認", value: inconclusiveRuns, color: COLORS.inconclusive },
   ].filter((d) => d.value > 0);
 
   return (

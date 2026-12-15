@@ -1,12 +1,4 @@
-/**
- * __ai_context__
- * 模組角色：可選的 LLM 語義判定模組（對 heuristic 結果做覆寫）
- * 系統位置：milestone-check.js → [本模組]
- * 核心職責：
- *   1. 針對每條規則請求 LLM 給出 verdict/confidence/rationale
- *   2. 在 LLM 可用時覆蓋 heuristic semantic 結果
- *   3. 在 API key 缺失或請求失敗時 graceful fallback
- */
+/** __ai_context__：LLM 僅提供候選判讀；逐條記錄完成／失敗／超限，不替換成其他判定方式。 */
 
 import fs from 'node:fs';
 import { recalculateRuleEval } from './rule-engine.js';
@@ -46,7 +38,7 @@ const MAX_RULES_FOR_LLM = 30;
 
 /**
  * @typedef {Object} LlmEvaluationResult
- * @property {'heuristic'|'llm'|'llm_with_fallback'} mode
+ * @property {'structured'|'llm'|'llm_incomplete'} mode
  * @property {string[]} warnings
  * @property {any} ruleEval
  */
@@ -94,7 +86,8 @@ export async function requestLlmSemanticVerdict({
   rule,
   semantic,
   explainability,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  timeoutMs = 30_000
 }) {
   const evidenceText = (explainability || [])
     .slice(0, 5)
@@ -120,6 +113,7 @@ export async function requestLlmSemanticVerdict({
 
   const res = await fetchImpl(OPENAI_RESPONSES_API, {
     method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
@@ -155,6 +149,7 @@ export async function requestLlmSemanticVerdict({
   }
 
   return {
+    usage: payload.usage || null,
     verdict: normalizeVerdict(parsed.verdict),
     confidence: normalizeConfidence(parsed.confidence),
     rationale: String(parsed.rationale || '').trim() || 'LLM semantic reasoning applied.'
@@ -180,6 +175,7 @@ export async function requestLlmVisionExtraction(apiKey, imagePath, prompt = 'Pl
 
   const res = await fetchImpl(OPENAI_CHAT_API, {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
@@ -236,61 +232,36 @@ export async function applyLlmSemanticEvaluation(
     maxRules = MAX_RULES_FOR_LLM
   } = {}
 ) {
-  if (!apiKey) {
-    return {
-      mode: 'heuristic',
-      warnings: ['OPENAI_API_KEY not set; using heuristic semantic evaluation.'],
-      ruleEval: recalculateRuleEval(ruleEval)
-    };
-  }
-
-  const warnings = [];
-  const nextRules = [];
+  if (!Number.isInteger(maxRules) || maxRules < 0) throw new Error('maxRules must be a non-negative integer');
+  const warnings = [], nextRules = [];
   const rules = Array.isArray(ruleEval?.rules) ? ruleEval.rules : [];
-
-  for (let i = 0; i < rules.length; i += 1) {
-    const rule = rules[i];
-    if (i >= maxRules) {
-      nextRules.push(rule);
+  let candidates = 0, completed = 0;
+  for (const rule of rules) {
+    if (rule.result?.verification === 'structured') {
+      nextRules.push({ ...rule, result: { ...rule.result, evaluation: { method: 'structured', status: 'complete' } } });
       continue;
     }
-
-    try {
-      const llm = await requestLlmSemanticVerdict({
-        apiKey,
-        model,
-        milestone,
-        rule,
-        semantic: rule?.result?.semantic,
-        explainability: rule?.result?.explainability || [],
-        fetchImpl
-      });
-
-      nextRules.push({
-        ...rule,
-        result: {
-          ...rule.result,
-          semantic: {
-            ...rule.result.semantic,
-            ...llm,
-            method: 'llm'
-          }
-        }
-      });
-    } catch (error) {
-      warnings.push(`Rule ${rule?.id || 'unknown'} LLM semantic fallback: ${error.message}`);
-      nextRules.push(rule);
+    const index = candidates++;
+    let status = !apiKey ? 'missing_key' : index >= maxRules ? 'limit_exceeded' : 'complete';
+    let llm, failure;
+    if (status === 'complete') {
+      try {
+        llm = await requestLlmSemanticVerdict({ apiKey, model, milestone, rule,
+          semantic: rule.result?.semantic, explainability: rule.result?.explainability || [], fetchImpl });
+        completed++;
+      } catch (error) { status = 'failed'; failure = String(error.message).split(apiKey).join('[REDACTED]'); }
     }
+    const rationale = status === 'complete' ? llm.rationale : `LLM evaluation ${status}${failure ? ': ' + failure : ''}`;
+    if (status !== 'complete') warnings.push(`Rule ${rule.id || 'unknown'}: ${rationale}`);
+    nextRules.push({ ...rule, result: { ...rule.result,
+      evaluation: { method: 'llm', status, model, usage: llm?.usage || null,
+        citedUrls: (rule.result?.explainability || []).slice(0, 5).map(e => e.url).filter(Boolean) },
+      semantic: { ...rule.result?.semantic, verdict: 'inconclusive', method: 'llm',
+        candidateVerdict: llm?.verdict || null, confidence: llm?.confidence || 0, rationale }
+    } });
   }
-
-  return {
-    mode: warnings.length === 0 ? 'llm' : 'llm_with_fallback',
-    warnings,
-    ruleEval: recalculateRuleEval({
-      ...ruleEval,
-      rules: nextRules
-    })
-  };
+  return { mode: candidates === 0 ? 'structured' : completed === candidates ? 'llm' : 'llm_incomplete', warnings,
+    ruleEval: recalculateRuleEval({ ...ruleEval, rules: nextRules }) };
 }
 
 export const _internal = {
@@ -301,14 +272,4 @@ export const _internal = {
   MAX_RULES_FOR_LLM
 };
 
-/**
- * [For Future AI]
- * 1. 關鍵假設：
- *    - OpenAI Responses API 返回 output_text 或 output[].content[].text
- *    - LLM 回傳內容為 JSON 字串（verdict/confidence/rationale）
- * 2. 潛在邊界情況：
- *    - API 返回非 JSON 文本時會 fallback 到 heuristic
- *    - 部分規則失敗時 mode 為 llm_with_fallback
- * 3. 模組依賴：
- *    - 無內部模組依賴，由 milestone-check.js 調用
- */
+// [For Future AI] maxRules 僅計算文字規則；missing_key／limit_exceeded／failed 都是未完成，絕不冒充 LLM 結果。

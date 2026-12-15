@@ -10,9 +10,25 @@
  */
 
 import { EVIDENCE_TYPES, PROVIDER_SOURCES } from './types.js';
-import { createPage, takeScreenshot } from './browser-runner.js';
+import { createPage, closePage, takeScreenshot } from './browser-runner.js';
 
 // WHY: 限制文章抓取的字數，避免撐爆 LLM 的 Context Window
+import { parsePublicUrl } from './public-network.js';
+
+// 四個 worker 保留輸入順序，限制瀏覽器負載。
+export async function mapLimited(items, action, limit = 4) {
+    let next = 0;
+    const results = new Array(items.length);
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (next < items.length) {
+            const i = next++;
+            try { results[i] = { status: 'fulfilled', value: await action(items[i]) }; }
+            catch (reason) { results[i] = { status: 'rejected', reason }; }
+        }
+    }));
+    return results;
+}
+
 const MAX_CONTENT_LENGTH = 3000;
 
 /**
@@ -34,14 +50,15 @@ const articleCrawlerProvider = {
 
         // WHY: 並行爬取多個文章，提升效率
         // 使用 Promise.allSettled 確保單個失敗不影響其他
-        const results = await Promise.allSettled(
-            urls.map(async (url) => {
+        const results = await mapLimited(urls, async (url) => {
                 let page = null;
                 try {
+                    parsePublicUrl(url);
                     page = await createPage();
                     
                     // WHY: 允許較長的超時時間，以應付載入緩慢的去中心化寫作平台
-                    await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
+                    const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
+                    if (!response?.ok()) throw new Error(`Article HTTP status: ${response?.status() ?? 'unavailable'}`);
 
                     // 移除一些干擾語義判斷的常見雜訊標籤 (script, style, nav, footer)
                     await page.evaluate(() => {
@@ -67,7 +84,7 @@ const articleCrawlerProvider = {
 
                     // WHY: 截圖作為人類審查的視覺輔助
                     const safeName = url.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 50);
-                    const screenshot = await takeScreenshot(page, `article-${safeName}`);
+                    const screenshot = await takeScreenshot(page, `article-${safeName}`, ctx.options?.screenshotDir);
 
                     return {
                         success: true,
@@ -100,10 +117,9 @@ const articleCrawlerProvider = {
                         url
                     };
                 } finally {
-                    if (page) await page.close();
+                    if (page) await closePage(page);
                 }
-            })
-        );
+            });
 
         // WHY: 收集所有結果，無論成功或失敗
         for (const result of results) {
@@ -125,7 +141,8 @@ const articleCrawlerProvider = {
             links,
             metadata: {
                 attempted: urls.length,
-                successful: successfulCrawls
+                successful: successfulCrawls,
+                collectionStatus: successfulCrawls === urls.length ? 'complete' : 'partial'
             }
         };
     }

@@ -22,8 +22,19 @@ use super::file_ops::move_file_to_trash;
 pub struct ProfileRule {
     pub id: String,
     pub text: String,
+    #[serde(default)]
     pub keywords: Vec<String>,
+    #[serde(default = "required_default")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: std::collections::BTreeMap<String, serde_json::Value>,
     pub source: Option<String>,
+}
+
+fn required_default() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -34,32 +45,8 @@ pub struct ProfileSummary {
     pub file_path: Option<String>,
 }
 
-/// 辅助函数：定位内置只读规则集（gcc-allocation.yaml）的物理位置。
-/// 支持开发环境（CWD/resource_dir）和生产环境（打包资源）两种路径方案的 fallback。
 fn find_builtin_profile_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let app_dir = app_handle
-        .path()
-        .resource_dir()
-        .map_err(|e| format!("Failed to get resource dir: {}", e))?;
-
-    let dev_path = app_dir.join("../../profiles/gcc-allocation.yaml");
-    if dev_path.exists() {
-        return Ok(dev_path);
-    }
-
-    let prod_path = app_dir.join("profiles/gcc-allocation.yaml");
-    if prod_path.exists() {
-        return Ok(prod_path);
-    }
-
-    let cwd_path = PathBuf::from("../profiles/gcc-allocation.yaml");
-    if cwd_path.exists() {
-        return Ok(cwd_path
-            .canonicalize()
-            .map_err(|e| format!("Failed to canonicalize path: {}", e))?);
-    }
-
-    Err("Could not find builtin profile path.".to_string())
+    Ok(super::runtime::engine_dir(app_handle)?.join("profiles/gcc-allocation.yaml"))
 }
 
 fn validate_profile_name(name: &str) -> Result<(), String> {
@@ -84,145 +71,14 @@ fn validate_profile_name(name: &str) -> Result<(), String> {
 pub async fn list_profiles(app_handle: AppHandle) -> Result<Vec<ProfileSummary>, String> {
     let mut summaries = Vec::new();
 
-    // 1. 加载内置规则 gcc-allocation
-    let mut builtin_rules = Vec::new();
-    let mut builtin_loaded = false;
-    let mut builtin_path_str = None;
-
-    if let Ok(builtin_path) = find_builtin_profile_path(&app_handle) {
-        builtin_path_str = Some(builtin_path.to_string_lossy().to_string());
-        if let Ok(content) = fs::read_to_string(&builtin_path) {
-            #[derive(Deserialize)]
-            struct YamlRules {
-                rules: Vec<ProfileRule>,
-            }
-            if let Ok(parsed) = serde_yaml::from_str::<YamlRules>(&content) {
-                builtin_rules = parsed.rules;
-                builtin_loaded = true;
-            }
-        }
-    }
-
-    // 防御性 Fallback：如果内置 YAML 加载失败，提供默认规则，保证系统能正常工作
-    if !builtin_loaded {
-        builtin_rules = vec![
-            ProfileRule {
-                id: "GCC-A1".to_string(),
-                text: "Milestone scope is clearly documented".to_string(),
-                keywords: vec![
-                    "milestone".to_string(),
-                    "scope".to_string(),
-                    "deliverable".to_string(),
-                    "docs".to_string(),
-                ],
-                source: None,
-            },
-            ProfileRule {
-                id: "GCC-A2".to_string(),
-                text: "Submission issue or discussion thread exists".to_string(),
-                keywords: vec![
-                    "submission".to_string(),
-                    "issue".to_string(),
-                    "discussion".to_string(),
-                ],
-                source: None,
-            },
-            ProfileRule {
-                id: "GCC-A3".to_string(),
-                text: "Work artifacts are publicly traceable".to_string(),
-                keywords: vec![
-                    "commit".to_string(),
-                    "pr".to_string(),
-                    "release".to_string(),
-                    "repository".to_string(),
-                ],
-                source: None,
-            },
-            ProfileRule {
-                id: "GCC-A4".to_string(),
-                text: "Workflow and process transparency are described".to_string(),
-                keywords: vec![
-                    "workflow".to_string(),
-                    "process".to_string(),
-                    "transparency".to_string(),
-                    "public".to_string(),
-                ],
-                source: None,
-            },
-            ProfileRule {
-                id: "GCC-A5".to_string(),
-                text: "Verification output includes evidence links".to_string(),
-                keywords: vec![
-                    "evidence".to_string(),
-                    "link".to_string(),
-                    "report".to_string(),
-                    "verification".to_string(),
-                ],
-                source: None,
-            },
-            ProfileRule {
-                id: "GCC-A6".to_string(),
-                text: "CI pipeline is operational".to_string(),
-                keywords: vec![
-                    "ci".to_string(),
-                    "workflow".to_string(),
-                    "pass".to_string(),
-                    "success".to_string(),
-                ],
-                source: Some("github-actions".to_string()),
-            },
-            ProfileRule {
-                id: "GCC-A7".to_string(),
-                text: "Project has community engagement".to_string(),
-                keywords: vec![
-                    "contributor".to_string(),
-                    "stars".to_string(),
-                    "forks".to_string(),
-                    "community".to_string(),
-                ],
-                source: Some("github-community".to_string()),
-            },
-            ProfileRule {
-                id: "GCC-A8".to_string(),
-                text: "Package is published to registry".to_string(),
-                keywords: vec![
-                    "npm".to_string(),
-                    "package".to_string(),
-                    "publish".to_string(),
-                    "registry".to_string(),
-                ],
-                source: Some("npm-registry".to_string()),
-            },
-            ProfileRule {
-                id: "GCC-A9".to_string(),
-                text: "External links in docs are reachable".to_string(),
-                keywords: vec![
-                    "url".to_string(),
-                    "link".to_string(),
-                    "reachable".to_string(),
-                ],
-                source: Some("url-checker".to_string()),
-            },
-            ProfileRule {
-                id: "GCC-A10".to_string(),
-                text: "Project has active community discussions".to_string(),
-                keywords: vec![
-                    "discussion".to_string(),
-                    "community".to_string(),
-                    "answered".to_string(),
-                    "participant".to_string(),
-                    "comment".to_string(),
-                ],
-                source: Some("github-discussions".to_string()),
-            },
-        ];
-    }
-
+    let builtin_path = find_builtin_profile_path(&app_handle)?;
+    let content = fs::read_to_string(&builtin_path)
+        .map_err(|e| format!("Cannot load builtin profile: {e}"))?;
     summaries.push(ProfileSummary {
-        name: "gcc-allocation".to_string(),
+        name: "gcc-allocation".into(),
         is_builtin: true,
-        rules: builtin_rules,
-        file_path: builtin_path_str,
+        rules: yaml_to_rules(content)?,
+        file_path: Some(builtin_path.to_string_lossy().into()),
     });
 
     // 2. 加载用户自定义规则
@@ -241,35 +97,23 @@ pub async fn list_profiles(app_handle: AppHandle) -> Result<Vec<ProfileSummary>,
         .map_err(|e| format!("Failed to read profiles directory: {}", e))?;
 
     for entry in entries {
-        if let Ok(entry) = entry {
-            let path = entry.path();
-            if path
-                .extension()
-                .map_or(false, |ext| ext == "yaml" || ext == "yml")
-            {
-                if let Ok(content) = fs::read_to_string(&path) {
-                    #[derive(Deserialize)]
-                    struct YamlRules {
-                        rules: Vec<ProfileRule>,
-                    }
-                    if let Ok(parsed) = serde_yaml::from_str::<YamlRules>(&content) {
-                        let name = path
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().to_string())
-                            .unwrap_or_default();
-
-                        // 避免自定义命名冲突覆盖内置的只读名字
-                        if name != "gcc-allocation" {
-                            summaries.push(ProfileSummary {
-                                name,
-                                is_builtin: false,
-                                rules: parsed.rules,
-                                file_path: Some(path.to_string_lossy().to_string()),
-                            });
-                        }
-                    }
-                }
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext == "yaml" || ext == "yml")
+        {
+            let name = path.file_stem().unwrap().to_string_lossy().to_string();
+            if name == "gcc-allocation" {
+                continue;
             }
+            let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let rules = yaml_to_rules(content).map_err(|e| format!("Profile {name}: {e}"))?;
+            summaries.push(ProfileSummary {
+                name,
+                is_builtin: false,
+                rules,
+                file_path: Some(path.to_string_lossy().into()),
+            });
         }
     }
 
@@ -356,12 +200,18 @@ pub fn yaml_to_rules(yaml: String) -> Result<Vec<ProfileRule>, String> {
     Ok(parsed.rules)
 }
 
-/*
-[For Future AI]
-1. 关键设计假设：
-   - 规则文件以 YAML 编码存储在本地磁盘。自定义文件的加载机制通过磁盘文件扫描获取。
-   - 文件名安全校验在 Rust 后端拦截以解决安全漏洞风险。
-2. 潜在边界情况：
-   - 文件加载错误或者 YAML 语法错误会导致该条规则集在列表中被自动跳过（非阻塞性）。
-   - 内置规则集即使 YAML 解析失败，也保证有一份硬编码 Fallback，从而不破坏前端的初次可用状态。
-*/
+// [For Future AI] required/condition 及未知擴充欄位必須完整往返；無法讀取規則時回報錯誤。
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_rule_roundtrip_preserves_condition_required_and_extensions() {
+        let yaml = "rules:\n  - id: R1\n    text: Release\n    required: false\n    condition: {type: release.exists, tag: v1.0.0}\n    futureField: keep\n";
+        let first = yaml_to_rules(yaml.into()).unwrap();
+        let second = yaml_to_rules(rules_to_yaml(first).unwrap()).unwrap();
+        assert!(!second[0].required);
+        assert_eq!(second[0].condition.as_ref().unwrap()["tag"], "v1.0.0");
+        assert_eq!(second[0].extra["futureField"], "keep");
+        assert!(yaml_to_rules("rules: broken".into()).is_err());
+    }
+}

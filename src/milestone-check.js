@@ -8,13 +8,16 @@
  *   3. 計算加權分數並生成 Markdown/JSON/HTML 報告
  * 關鍵依賴：providers/（證據收集）, rule-engine.js, html-report.js
  */
+import crypto from 'node:crypto';
+import { digest, makeBundle, ruleDefinitions, sealReport, verifyReport, SCHEMA_VERSION, DECISION_VERSION } from './evidence-bundle.js';
+import { collectReportAttachments } from './report-attachments.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { evaluateMilestoneRules, loadRulesFromFile } from './rule-engine.js';
+import { evaluateMilestoneRules, loadRulesFromFile, recalculateRuleEval } from './rule-engine.js';
 import { applyLlmSemanticEvaluation } from './llm-semantic.js';
 import { renderHtmlReport } from './html-report.js';
-import { collectFromProviders, flattenCounts, flattenLinks, getAvailableProviders } from './providers/index.js';
+import { collectFromProviders, flattenCounts, flattenLinks } from './providers/index.js';
 import { PROVIDER_SOURCES } from './providers/types.js';
 import { buildCommunityHealth, computeTrend, formatCommunityHealthMarkdown } from './community-health.js';
 import { saveSnapshot, loadPreviousSnapshot } from './snapshot-store.js';
@@ -36,11 +39,7 @@ const WEIGHT_RELEASES = 5;
 const ACTIVITY_WEIGHT = 0.6;
 const RULE_WEIGHT = 0.4;
 
-// WHY: 評分閾值基於 GCC 審查標準
-//   - 70 分以上視為「達標」(met)，允許一定的證據缺失容差
-//   - 40 分以上視為「部分達標」(partially_met)，提示需要更多證據
-const THRESHOLD_MET = 70;
-const THRESHOLD_PARTIAL = 40;
+// 完成狀態由必要驗收條件決定；分數僅保留為活動／證據參考。
 
 // WHY: provider bonus 上限與分項配比
 //   - 總 bonus 最多 +20 分，避免壓過 activity/rule 主分
@@ -51,9 +50,6 @@ const BONUS_COMMUNITY_MAX = 6;
 const BONUS_NPM = 3;
 const BONUS_URL_MAX = 3;
 
-// WHY: GitHub API 單次查詢上限常數，用於報告中的截斷警告
-const GITHUB_PAGE_SIZE_DEFAULT = 100;
-const GITHUB_PAGE_SIZE_RELEASES = 30;
 const SEMANTIC_MODE_HEURISTIC = 'heuristic';
 const SEMANTIC_MODE_LLM = 'llm';
 const DEFAULT_LLM_MODEL = 'gpt-5-mini';
@@ -62,11 +58,13 @@ const DEFAULT_LLM_MODEL = 'gpt-5-mini';
  * @typedef {'heuristic'|'llm'} SemanticMode
  */
 
-function normalizeDate(input) {
-  if (!input) return null;
+function normalizeDate(input, key = 'since') {
+  if (input == null || input === '') return null;
   const d = new Date(input);
-  if (Number.isNaN(d.getTime())) {
-    throw new Error(`Invalid --since date: ${input}`);
+  const date = input instanceof Date ? null : String(input).match(/^(\d{4}-\d\d-\d\d)(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/i);
+  if (Number.isNaN(d.getTime()) || (!(input instanceof Date) &&
+      (!date || new Date(date[1]).toISOString().slice(0, 10) !== date[1]))) {
+    throw new Error(`Invalid --${key} date: ${input}`);
   }
   return d.toISOString();
 }
@@ -135,7 +133,7 @@ function calculateProviderBonus(providerMeta = {}) {
   return { totalBonus, breakdown };
 }
 
-function scoreEvidence({ commits, pulls, issues, releases, rulePassRate, providerBonus = 0 }) {
+function scoreEvidence({ commits, pulls, issues, releases, rulePassRate, providerBonus = 0, ruleEval, collectionComplete = true }) {
   // WHY: 加權求和反映不同證據類型對 milestone 的貢獻差異
   const activityRaw =
     commits * WEIGHT_COMMITS +
@@ -147,9 +145,13 @@ function scoreEvidence({ commits, pulls, issues, releases, rulePassRate, provide
   const normalizedProviderBonus = Math.max(0, Number(providerBonus) || 0);
   const score = Math.min(100, Math.round(baseScore + normalizedProviderBonus));
 
-  let status = 'not_met';
-  if (score >= THRESHOLD_MET) status = 'met';
-  else if (score >= THRESHOLD_PARTIAL) status = 'partially_met';
+  // 活動分數不再決定是否交付；必要規則預設為全部規則。
+  const required = ruleEval?.rules.filter(rule => rule.required !== false);
+  let status;
+  if (!collectionComplete || (required && (!required.length || required.some(rule => rule.result.semantic.verdict === 'inconclusive')))) status = 'inconclusive';
+  else if (required ? required.every(rule => rule.result.passed) : rulePassRate === 100) status = 'met';
+  else if (required ? required.some(rule => rule.result.passed) : rulePassRate > 0) status = 'partially_met';
+  else status = 'not_met';
 
   return { score, status, activityScore, baseScore, providerBonus: normalizedProviderBonus };
 }
@@ -176,7 +178,7 @@ function listOrNone(items) {
 function buildRuleSection(ruleEval) {
   if (!ruleEval.rules.length) return '- No parseable rules from milestone text.\n';
   return `${ruleEval.rules.map((r) => {
-    const icon = r.result.passed ? '✅' : '❌';
+    const icon = r.result.passed ? '✅' : r.result.semantic?.verdict === 'inconclusive' ? '❔' : '❌';
     const sourceTag = r.source ? ` [source: ${r.source}]` : '';
     const samples = r.result.sampleLinks.length
       ? r.result.sampleLinks.map((s) => `  - ${s.url} (matched: ${s.matchedKeywords.join(', ')})`).join('\n')
@@ -185,10 +187,11 @@ function buildRuleSection(ruleEval) {
       ? r.result.explainability.map((x) => `  - [${x.source || 'unknown'}] "${x.snippet}" (${x.url})`).join('\n')
       : '  - (no explainability snippets)';
     const sem = r.result.semantic;
+    const evaluation = r.result.evaluation;
     const semanticLine = sem
       ? `  - semantic: ${sem.verdict}, confidence=${sem.confidence}, semanticCoverage=${sem.semanticCoverage}%, keywordCoverage=${sem.keywordCoverage}%, sourceDiversity=${sem.sourceDiversity}\n  - rationale: ${sem.rationale}`
       : '  - semantic: n/a';
-    return `- ${icon} ${r.id}: ${r.text}${sourceTag}\n${samples}\n${explainability}\n${semanticLine}`;
+    return `- ${icon} ${r.id}: ${r.text}${sourceTag} (${r.required === false ? "optional" : "required"})\n  - Evidence IDs: ${(r.result.evidenceIds || []).slice(0, 3).join(", ") || "none"}\n${samples}\n${explainability}\n${semanticLine}${evaluation ? `\n  - evaluation: ${evaluation.method} / ${evaluation.status}` : ""}`;
   }).join('\n')}\n`;
 }
 
@@ -290,13 +293,18 @@ function formatComparisonSection(timeline = []) {
     rows.join('\n') + '\n';
 }
 
+function requiredStats(ruleEval) {
+  const required = ruleEval.rules.filter(rule => rule.required !== false);
+  return { passed: required.filter(rule => rule.result.passed).length, total: required.length };
+}
+
 function buildReport({
   repo,
   milestone,
   phase,
   dependencyWarnings = [],
   timeline = [],
-  since,
+  since, until, runId, replayOf,
   profile,
   providers,
   score,
@@ -310,28 +318,12 @@ function buildReport({
   counts,
   links,
   ruleEval,
+  collection,
   providerErrors,
   communityHealthMarkdown
 }) {
-  // WHY: 當任一類型的證據達到 API 查詢上限時，提醒審閱者數據可能被截斷
-  const truncationWarnings = [];
-  if (counts.commits >= GITHUB_PAGE_SIZE_DEFAULT) {
-    truncationWarnings.push(`- ⚠️ Commits count reached API limit (${GITHUB_PAGE_SIZE_DEFAULT}). Actual count may be higher.`);
-  }
-  if (counts.pulls >= GITHUB_PAGE_SIZE_DEFAULT) {
-    truncationWarnings.push(`- ⚠️ Pull requests count reached API limit (${GITHUB_PAGE_SIZE_DEFAULT}). Actual count may be higher.`);
-  }
-  if (counts.issues >= GITHUB_PAGE_SIZE_DEFAULT) {
-    truncationWarnings.push(`- ⚠️ Issues count reached API limit (${GITHUB_PAGE_SIZE_DEFAULT}). Actual count may be higher.`);
-  }
-  if (counts.releases >= GITHUB_PAGE_SIZE_RELEASES) {
-    truncationWarnings.push(`- ⚠️ Releases count reached API limit (${GITHUB_PAGE_SIZE_RELEASES}). Actual count may be higher.`);
-  }
-  const truncationSection = truncationWarnings.length
-    ? `\n## Data Truncation Warnings\n${truncationWarnings.join('\n')}\n`
-    : '';
-
   // WHY: 如果有 provider 收集失敗，在報告中標記
+  const required = requiredStats(ruleEval);
   const errorSection = providerErrors?.length
     ? `\n## Provider Errors\n${providerErrors.map((e) => `- ⚠️ Provider "${e.provider}" failed: ${e.message}`).join('\n')}\n`
     : '';
@@ -342,21 +334,27 @@ function buildReport({
     `- Profile: ${profile || 'none'}\n` +
     `- Providers: ${providers.join(', ')}\n` +
     `- Since: ${since ?? 'N/A'}\n` +
+    `- Until: ${until ?? 'N/A'}\n` +
+    `- Run ID: ${runId || 'N/A'}\n` +
+    (replayOf ? `- Offline replay of: ${replayOf}\n` : '') +
+    (profile === 'gcc-allocation' ? '- Technical checks only: merged PR and successful CI. Eight prompts require human review before allocation.\n' : '') +
     `- Result: **${status}**\n` +
-    `- Score: **${score}/100**\n` +
+    `- Collection: ${collection?.status || 'complete'}${collection?.missingSources?.length ? ` (missing: ${collection.missingSources.join(', ')})` : ''}\n` +
+    '- Human review: not_reviewed\n' +
+    `- Reference Score: **${score}/100** (does not determine completion)\n` +
     `- Activity Score: ${activityScore}/100\n` +
     `- Base Score (activity + rules): ${baseScore}/100\n` +
     `- Provider Bonus: +${providerBonus} (ci:${providerBonusBreakdown.ci}, community:${providerBonusBreakdown.community}, npm:${providerBonusBreakdown.npm}, url:${providerBonusBreakdown.url})\n` +
     `- Semantic Mode: ${semanticMode}\n` +
     `${semanticWarnings?.length ? `- Semantic Warnings: ${semanticWarnings.join(' | ')}\n` : ''}` +
     formatPhaseSection(phase) +
-    `- Rule Pass Rate: ${ruleEval.passRate}% (${ruleEval.passed}/${ruleEval.total})\n\n` +
+    `- Required checks passed: ${required.passed}/${required.total}\n` +
+    `- Rule Pass Rate: ${ruleEval.passRate}% (${ruleEval.passed}/${ruleEval.total}, including optional)\n\n` +
     `## Evidence Summary\n` +
     `- Commits counted: ${counts.commits}\n` +
     `- Pull requests counted: ${counts.pulls}\n` +
     `- Issues counted: ${counts.issues}\n` +
     `- Releases counted: ${counts.releases}\n` +
-    truncationSection +
     formatDependencyWarningsSection(dependencyWarnings) +
     formatTimelineSection(timeline) +
     formatComparisonSection(timeline) +
@@ -393,11 +391,16 @@ function buildJsonReport({
   counts,
   ruleEval,
   links,
+  collection,
   providerErrors,
   providerMeta,
   communityHealth
 }) {
   return {
+    schemaVersion: SCHEMA_VERSION,
+    decisionVersion: DECISION_VERSION,
+    collection: collection || { status: 'complete', providers: {}, missingSources: [] },
+    reviewStatus: 'not_reviewed',
     generatedAt: new Date().toISOString(),
     repo,
     milestone,
@@ -416,6 +419,7 @@ function buildJsonReport({
     semanticMode,
     semanticWarnings: semanticWarnings || [],
     rulePassRate: ruleEval.passRate,
+    requiredStats: requiredStats(ruleEval),
     ruleStats: { passed: ruleEval.passed, total: ruleEval.total },
     evidenceCounts: counts,
     evidenceLinks: links,
@@ -441,188 +445,171 @@ function resolveProfileRulesFile(profile) {
   return found;
 }
 
-export async function runMilestoneCheck({
-  repo,
-  milestone,
-  since,
-  out,
-  jsonOut,
-  htmlOut,
-  phase,
-  dependencyWarnings = [],
-  phaseJsonOut,
-  reportsDir = 'reports',
-  milestones: milestonesConfig,
-  rulesFile,
-  profile,
-  providers: providersArg,
-  twitterHandle,
-  contractAddress,
-  etherscanUrl,
-  articleUrls,
-  discordInvite,
-  telegramGroup,
-  semanticMode: semanticModeArg,
-  llmModel
-}) {
+export async function runMilestoneCheck(options) {
+  const {
+    repo, milestone, since, until, rulesFile, profile, providers, twitterHandle, contractAddress,
+    etherscanUrl, articleUrls, discordInvite, telegramGroup, llmModel, phase
+  } = options;
+  const startedAt = new Date().toISOString();
+  const runId = crypto.randomUUID();
   const sinceIso = normalizeDate(since);
+  const untilIso = normalizeDate(until, 'until');
+  if (sinceIso && untilIso && Date.parse(sinceIso) > Date.parse(untilIso)) {
+    throw new Error('--since must be on or before --until');
+  }
   const { owner, name } = parseRepo(repo);
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-  const semanticMode = normalizeSemanticMode(semanticModeArg);
-  const semanticWarnings = [];
-
-  // WHY: 解析要啟用的 providers，預設只用 github-api
-  const providerNames = parseProviders(providersArg);
-
-  // WHY: 使用 Provider 系統收集證據，傳遞 options 給特定的 provider (如 twitterHandle)
-  const evidence = await collectFromProviders(providerNames, {
-    owner,
-    name,
-    sinceIso,
-    token,
+  const semanticMode = normalizeSemanticMode(options.semanticMode);
+  const effectiveRulesFile = rulesFile || resolveProfileRulesFile(profile);
+  const rules = effectiveRulesFile ? await loadRulesFromFile(effectiveRulesFile) : null;
+  // 只推導內建範本的必要來源，不代替使用者啟用自訂規則涉及的外部服務。
+  const builtIn = !rulesFile && profile === 'gcc-allocation';
+  const providerNames = builtIn && !providers
+    ? [...new Set(rules.filter(r => r.required && r.source).map(r => r.source))]
+    : [...new Set(parseProviders(providers))];
+  const screenshotDir = path.join(path.dirname(path.resolve(options.out || 'report.md')), 'assets', runId);
+  const sources = { twitterHandle, contractAddress, etherscanUrl, articleUrls, discordInvite, telegramGroup };
+  const config = {
+    repo, milestone, phase: phase || null, since: sinceIso, until: untilIso,
+    profile: rulesFile ? null : profile || null, providers: providerNames, semanticMode,
+    llmModel: semanticMode === SEMANTIC_MODE_LLM ? llmModel || DEFAULT_LLM_MODEL : null,
+    dependencyPolicy: options.dependencyPolicy || 'warn', sourceOptionsHash: digest(sources)
+  };
+  const raw = await collectFromProviders(providerNames, {
+    owner, name, sinceIso, untilIso, token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN,
     options: {
-      twitterHandle,
-      contractAddress,
-      etherscanUrl,
-      etherscanApiKey: process.env.ETHERSCAN_API_KEY,
-      articleUrls: articleUrls ? articleUrls.split(',').map(u => u.trim()).filter(Boolean) : [],
-      discordInvite,
-      telegramGroup
+      ...sources, screenshotDir, etherscanApiKey: process.env.ETHERSCAN_API_KEY,
+      articleUrls: articleUrls ? articleUrls.split(',').map(u => u.trim()).filter(Boolean) : []
     }
   });
+  const images = await collectReportAttachments(raw, screenshotDir);
+  const evidence = makeBundle(raw, { runId, startedAt, attachments: images.attachments });
+  return evaluateRun({ options, runId, evidence, config, rules, images });
+}
 
-  // WHY: flattenCounts/flattenLinks 將多 provider 結果轉為舊格式，維持向下相容
+export async function replayReport(options) {
+  const allowed = new Set(['replay', 'rulesFile', 'out', 'jsonOut', 'htmlOut']);
+  for (const key of Object.keys(options)) {
+    if (!allowed.has(key)) throw new Error('Unsupported replay option: ' + key);
+  }
+  const original = JSON.parse(await fs.readFile(options.replay, 'utf8'));
+  verifyReport(original);
+  const runId = crypto.randomUUID();
+  const rules = options.rulesFile ? await loadRulesFromFile(options.rulesFile) : ruleDefinitions(original.rules);
+  const config = { ...original.config };
+  if (options.rulesFile) {
+    config.profile = null;
+    if (config.semanticMode === 'llm' && rules.some(r => !r.condition)) {
+      throw new Error('Offline replay cannot request new LLM judgments. Use structured rules.');
+    }
+  }
+  const outputs = {
+    ...options, out: options.out || 'replay-' + runId + '.md',
+    jsonOut: options.jsonOut || 'replay-' + runId + '.json'
+  };
+  // 在寫入前檢查所有輸出。實際建立時也使用 wx，避免覆寫原始報告。
+  for (const target of [outputs.out, outputs.jsonOut, outputs.htmlOut].filter(Boolean)) {
+    const exists = await fs.lstat(target).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (exists) throw new Error('Replay requires a new output path: ' + target);
+  }
+  return evaluateRun({
+    options: outputs, runId, evidence: original.evidenceBundle, config, rules, original,
+    images: { attachments: original.attachments, warnings: original.attachmentWarnings }
+  });
+}
+
+async function evaluateRun({ options, runId, evidence, config, rules, images, original }) {
+  const { repo, milestone, providers, since, until, profile, semanticMode, llmModel } = config;
+  const { phase, dependencyWarnings = [], phaseJsonOut, reportsDir = 'reports', milestones } = options;
   const counts = flattenCounts(evidence.counts);
   const links = flattenLinks(evidence.links);
-
-  const profileRulesFile = resolveProfileRulesFile(profile);
-  // WHY: --rules-file CLI 選項優先於 --profile 內建規則，允許用戶覆蓋預設行為
-  const effectiveRulesFile = rulesFile || profileRulesFile;
-  const rules = effectiveRulesFile ? await loadRulesFromFile(effectiveRulesFile) : null;
-  let ruleEval = evaluateMilestoneRules(milestone, evidence.items, rules);
-
+  let ruleEval = evaluateMilestoneRules(milestone, evidence.items, rules, { sinceIso: since, untilIso: until });
   let effectiveSemanticMode = SEMANTIC_MODE_HEURISTIC;
-  if (semanticMode === SEMANTIC_MODE_LLM) {
-    const llmResult = await applyLlmSemanticEvaluation(ruleEval, {
-      apiKey: process.env.OPENAI_API_KEY || '',
-      model: llmModel || DEFAULT_LLM_MODEL,
-      milestone
+  let semanticWarnings = [];
+  if (semanticMode === SEMANTIC_MODE_LLM && original && !options.rulesFile) {
+    // 只帶入舊的模型註解。結構化結果與每一條規則的通過狀態重新計算。
+    effectiveSemanticMode = original.semanticMode;
+    semanticWarnings = original.semanticWarnings;
+    for (const [index, rule] of ruleEval.rules.entries()) {
+      const saved = original.rules[index].result;
+      rule.result.evaluation = saved.evaluation;
+      if (!rule.condition) rule.result.semantic = saved.semantic;
+    }
+  } else if (semanticMode === SEMANTIC_MODE_LLM) {
+    const result = await applyLlmSemanticEvaluation(ruleEval, {
+      apiKey: original ? '' : process.env.OPENAI_API_KEY || '', model: llmModel, milestone
     });
-    ruleEval = llmResult.ruleEval;
-    semanticWarnings.push(...llmResult.warnings);
-    effectiveSemanticMode = llmResult.mode;
+    ruleEval = result.ruleEval;
+    semanticWarnings = result.warnings;
+    effectiveSemanticMode = result.mode;
   }
 
-  const bonusInfo = calculateProviderBonus(evidence.providerMeta);
-  const { score, status, activityScore, baseScore, providerBonus } = scoreEvidence({
-    ...counts,
-    rulePassRate: ruleEval.passRate,
-    providerBonus: bonusInfo.totalBonus
-  });
-
-  const communityHealth = buildCommunityHealth(evidence.providerMeta);
-  const previousSnapshot = await loadPreviousSnapshot(repo);
-  const communityTrend = computeTrend(communityHealth, previousSnapshot?.communityHealth);
-  const communityHealthMarkdown = formatCommunityHealthMarkdown(communityHealth, communityTrend);
-
-  const currentPhasePayload = {
-    repo,
-    phase: phase || null,
-    score,
-    status,
-    generatedAt: new Date().toISOString(),
-    rulePassRate: ruleEval.passRate,
-    evidenceCounts: counts,
-    communityHealth
+  const missingSources = [...new Set(ruleEval.rules.filter(r => r.required && r.source && !providers.includes(r.source)).map(r => r.source))];
+  const collection = {
+    status: evidence.errors.length || missingSources.length ? 'incomplete' : 'complete',
+    providers: evidence.statuses, missingSources
   };
-  const timeline = await loadPhaseTimelineData({
-    reportsDir,
-    repo,
-    currentPhasePayload,
-    milestonesConfig
+  ruleEval = recalculateRuleEval({ ...ruleEval, rules: ruleEval.rules.map(rule => {
+    if (!rule.source || ['complete', 'empty'].includes(evidence.statuses[rule.source])) return rule;
+    return { ...rule, result: { ...rule.result, semantic: { ...rule.result.semantic, verdict: 'inconclusive',
+      confidence: 0, rationale: 'The evidence source was unavailable or incomplete.' } } };
+  }) });
+  const bonusInfo = calculateProviderBonus(evidence.providerMeta);
+  const scores = scoreEvidence({
+    ...counts, rulePassRate: ruleEval.passRate, providerBonus: bonusInfo.totalBonus,
+    ruleEval, collectionComplete: collection.status === 'complete'
   });
-
-  const report = buildReport({
-    repo,
-    milestone,
-    phase,
-    dependencyWarnings,
-    timeline,
-    profile,
-    providers: providerNames,
-    since: sinceIso,
-    score,
-    status,
-    activityScore,
-    baseScore,
-    providerBonus,
-    providerBonusBreakdown: bonusInfo.breakdown,
-    semanticMode: effectiveSemanticMode,
-    semanticWarnings,
-    counts,
-    links,
-    ruleEval,
-    providerErrors: evidence.errors,
-    communityHealthMarkdown
+  const { score, status } = scores;
+  const communityHealth = buildCommunityHealth(evidence.providerMeta);
+  const previous = original ? null : await loadPreviousSnapshot(repo);
+  const communityHealthMarkdown = formatCommunityHealthMarkdown(communityHealth, computeTrend(communityHealth, previous?.communityHealth));
+  const timeline = original ? [] : await loadPhaseTimelineData({
+    reportsDir, repo, milestonesConfig: milestones,
+    currentPhasePayload: { repo, phase: phase || null, score, status, generatedAt: new Date().toISOString(),
+      rulePassRate: ruleEval.passRate, evidenceCounts: counts, communityHealth }
   });
-
-  const reportPath = path.resolve(process.cwd(), out);
-  await fs.mkdir(path.dirname(reportPath), { recursive: true });
-  await fs.writeFile(reportPath, report, 'utf8');
-
-  const payload = buildJsonReport({
-    repo,
-    milestone,
-    phase,
-    dependencyWarnings,
-    timeline,
-    profile,
-    providers: providerNames,
-    sinceIso,
-    score,
-    status,
-    activityScore,
-    baseScore,
-    providerBonus,
-    providerBonusBreakdown: bonusInfo.breakdown,
-    semanticMode: effectiveSemanticMode,
-    semanticWarnings,
-    counts,
-    ruleEval,
-    links,
-    providerErrors: evidence.errors,
-    providerMeta: evidence.providerMeta,
-    communityHealth
-  });
-
-  let jsonReportPath = null;
-  const jsonOutputPaths = new Set();
-  if (jsonOut) jsonOutputPaths.add(path.resolve(process.cwd(), jsonOut));
-  if (phaseJsonOut) jsonOutputPaths.add(path.resolve(process.cwd(), phaseJsonOut));
-  for (const outputPath of jsonOutputPaths) {
-    await fs.mkdir(path.dirname(outputPath), { recursive: true });
-    await fs.writeFile(outputPath, JSON.stringify(payload, null, 2), 'utf8');
+  const shared = {
+    repo, milestone, phase, dependencyWarnings, timeline, profile, providers, since, until, runId,
+    replayOf: original?.runId || null, ...scores, providerBonusBreakdown: bonusInfo.breakdown,
+    semanticMode: effectiveSemanticMode, semanticWarnings, counts, links, ruleEval,
+    collection, providerErrors: evidence.errors
+  };
+  const payload = buildJsonReport({ ...shared, sinceIso: since, providerMeta: evidence.providerMeta, communityHealth });
+  Object.assign(payload, { runId, until, replayOf: shared.replayOf, attachments: images.attachments, attachmentWarnings: images.warnings });
+  if (original) {
+    payload.originalReportHash = original.reportHash;
+    payload.comparison = { rulesChanged: original.rulesHash !== digest(ruleDefinitions(ruleEval.rules)),
+      previousStatus: original.status, previousScore: original.score };
+    if (!options.rulesFile && (original.status !== status || original.score !== score || digest(original.rules) !== digest(ruleEval.rules))) {
+      throw new Error('Offline replay differs from the recorded decision. Check the engine version.');
+    }
   }
-  jsonReportPath = jsonOut
-    ? path.resolve(process.cwd(), jsonOut)
-    : (phaseJsonOut ? path.resolve(process.cwd(), phaseJsonOut) : null);
+  sealReport(payload, evidence, config);
+  const report = buildReport({ ...shared, communityHealthMarkdown }) +
+    (images.attachments.length ? '\n## Visual Evidence\n' + images.attachments.map(a => `![${a.source || 'screenshot'}](${a.url})`).join('\n') : '') +
+    (images.warnings.length ? '\n## Attachment Warnings\n' + images.warnings.join('\n') : '');
 
-  let htmlReportPath = null;
-  if (htmlOut) {
-    htmlReportPath = path.resolve(process.cwd(), htmlOut);
-    const html = renderHtmlReport(payload);
-    await fs.mkdir(path.dirname(htmlReportPath), { recursive: true });
-    await fs.writeFile(htmlReportPath, html, 'utf8');
-  }
-
-  await saveSnapshot(repo, { score, status, communityHealth, counts });
+  const reportPath = path.resolve(options.out || 'report.md');
+  const htmlReportPath = options.htmlOut ? path.resolve(options.htmlOut) : null;
+  const automaticArchive = !options.jsonOut && !phaseJsonOut;
+  const jsonReportPath = path.resolve(options.jsonOut || phaseJsonOut || path.join('.gcc-milestone', 'runs', runId + '.json'));
+  const jsonPaths = new Set([jsonReportPath]);
+  if (phaseJsonOut) jsonPaths.add(path.resolve(phaseJsonOut));
+  const write = async (file, data, exclusive = false) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, data, { encoding: 'utf8', flag: original || exclusive ? 'wx' : 'w' });
+  };
+  const serialized = JSON.stringify(payload, null, 2);
+  for (const file of jsonPaths) await write(file, serialized, automaticArchive);
+  await write(reportPath, report);
+  if (htmlReportPath) await write(htmlReportPath, renderHtmlReport(payload));
+  if (!original && collection.status === 'complete') await saveSnapshot(repo, { score, status, communityHealth, counts });
 
   return {
-    summary: `[${status}] ${repo} milestone score ${score}/100 (activity:${activityScore} rules:${ruleEval.passRate}% commits:${counts.commits} prs:${counts.pulls} issues:${counts.issues} releases:${counts.releases})`,
-    reportPath,
-    jsonReportPath,
-    htmlReportPath,
-    payload
+    summary: `[${status}] ${repo} milestone score ${score}/100 (activity:${scores.activityScore} required:${payload.requiredStats.passed}/${payload.requiredStats.total} rules:${ruleEval.passRate}% commits:${counts.commits} prs:${counts.pulls} issues:${counts.issues} releases:${counts.releases})`,
+    reportPath, jsonReportPath, htmlReportPath, payload,
+    exitCode: status === 'inconclusive' ? 2 : 0
   };
 }
 
@@ -640,7 +627,7 @@ export const _internal = {
 /**
  * [For Future AI]
  * 1. 關鍵假設：
- *    - 評分權重和閾值基於 GCC 審查標準，修改時需考慮對所有 profile 的影響
+ *    - 活動分數與完成判定分開；必要規則全部確定通過才可 met，缺資料是 inconclusive
  *    - --rules-file 優先於 --profile，兩者不會合併
  *    - Provider 系統透過 collectFromProviders 並行收集，單個失敗不阻塞其他
  * 2. 潛在邊界情況：
@@ -649,7 +636,7 @@ export const _internal = {
  *    - 所有 provider 都失敗時，evidence.items 為空但不會拋錯
  * 3. 模組依賴：
  *    - providers/（collectFromProviders, flattenCounts, flattenLinks）
- *    - rule-engine.js（evaluateMilestoneRules, loadRulesFromFile）
+ *    - rule-engine.js（evaluateMilestoneRules, loadRulesFromFile, recalculateRuleEval）
  *    - html-report.js（renderHtmlReport）
  *    - profiles/*.yaml（內建規則集）
  */

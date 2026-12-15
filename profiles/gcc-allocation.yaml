@@ -1,45 +1,55 @@
+# Technical checks only. Review the other eight prompts before any allocation decision.
 rules:
   - id: GCC-A1
+    required: false
     text: Milestone scope is clearly documented
     keywords: [milestone, scope, deliverable, docs]
 
   - id: GCC-A2
+    required: false
     text: Submission issue or discussion thread exists
     keywords: [submission, issue, discussion]
 
   - id: GCC-A3
-    text: Work artifacts are publicly traceable
-    keywords: [commit, pr, release, repository]
+    text: At least one pull request was merged
+    source: github-api
+    condition: { type: pull.merged }
 
   - id: GCC-A4
+    required: false
     text: Workflow and process transparency are described
     keywords: [workflow, process, transparency, public]
 
   - id: GCC-A5
+    required: false
     text: Verification output includes evidence links
     keywords: [evidence, link, report, verification]
 
   - id: GCC-A6
-    text: CI pipeline is operational
-    keywords: [ci, workflow, pass, success]
+    text: At least one completed workflow succeeded
+    condition: { type: ci.success }
     source: github-actions
 
   - id: GCC-A7
+    required: false
     text: Project has community engagement
     keywords: [contributor, stars, forks, community]
     source: github-community
 
   - id: GCC-A8
+    required: false
     text: Package is published to registry
     keywords: [npm, package, publish, registry]
     source: npm-registry
 
   - id: GCC-A9
+    required: false
     text: External links in docs are reachable
     keywords: [url, link, reachable]
     source: url-checker
 
   - id: GCC-A10
+    required: false
     text: Project has active community discussions
     keywords: [discussion, community, answered, participant, comment]
     source: github-discussions

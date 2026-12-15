@@ -22,6 +22,7 @@ function StatusBadge({ status }: { status: string }) {
     met: "default",
     partially_met: "secondary",
     not_met: "destructive",
+    inconclusive: "secondary",
   };
   return (
     <Badge variant={variants[status] || "default"}>

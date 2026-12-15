@@ -11,17 +11,17 @@ test('splitMilestoneToRules parses comma-separated milestone text', () => {
   assert.ok(rules[0].keywords.includes('submission'));
 });
 
-test('evaluateMilestoneRules matches evidence by keywords', () => {
+test('evaluateMilestoneRules retrieves keyword evidence without verifying delivery', () => {
   const evalResult = evaluateMilestoneRules(
     'submission template',
     [{ title: 'Add submission template', body: 'for issue workflow', url: 'https://example.com/1' }]
   );
 
   assert.equal(evalResult.total, 1);
-  assert.equal(evalResult.passed, 1);
-  assert.equal(evalResult.passRate, 100);
+  assert.equal(evalResult.passed, 0);
+  assert.equal(evalResult.passRate, 0);
   assert.equal(evalResult.rules[0].result.keywordMatched, true);
-  assert.equal(evalResult.rules[0].result.passed, true);
+  assert.equal(evalResult.rules[0].result.passed, false);
 });
 
 test('evaluateMilestoneRules keeps keyword hits separate from semantic pass state', () => {
@@ -44,7 +44,7 @@ test('evaluateMilestoneRules keeps keyword hits separate from semantic pass stat
   assert.equal(evalResult.rules[0].result.keywordMatched, true);
   assert.equal(evalResult.rules[0].result.passed, false);
   assert.equal(evalResult.rules[0].result.matched, false);
-  assert.equal(evalResult.rules[0].result.semantic.verdict, 'not_met');
+  assert.equal(evalResult.rules[0].result.semantic.verdict, 'inconclusive');
 });
 
 test('loadRulesFromFile reads YAML rules', async () => {
@@ -95,9 +95,9 @@ test('evaluateMilestoneRules only matches evidence from the configured source', 
   );
 
   assert.equal(evalResult.total, 1);
-  assert.equal(evalResult.passed, 1);
+  assert.equal(evalResult.passed, 0);
   assert.equal(evalResult.rules[0].result.keywordMatched, true);
-  assert.equal(evalResult.rules[0].result.passed, true);
+  assert.equal(evalResult.rules[0].result.passed, false);
   assert.equal(evalResult.rules[0].result.hitCount, 1);
   assert.equal(evalResult.rules[0].result.sampleLinks[0].url, 'https://example.com/b');
 });

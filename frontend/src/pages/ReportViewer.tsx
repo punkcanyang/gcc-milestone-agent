@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -25,6 +25,7 @@ import {
 import { useStore } from "../lib/store";
 import { LoadingPage } from "../components/ui/loading";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+import type { Report, Rule } from "../lib/types";
 import * as api from "../lib/api";
 
 function StatusIcon({ status }: { status: string }) {
@@ -33,6 +34,8 @@ function StatusIcon({ status }: { status: string }) {
       return <CheckCircle2 className="h-5 w-5 text-green-500" />;
     case "partially_met":
       return <AlertCircle className="h-5 w-5 text-yellow-500" />;
+    case "inconclusive":
+      return <AlertCircle className="h-5 w-5 text-slate-500" />;
     case "not_met":
       return <XCircle className="h-5 w-5 text-red-500" />;
     default:
@@ -45,6 +48,7 @@ function StatusBadge({ status }: { status: string }) {
     met: "default",
     partially_met: "secondary",
     not_met: "destructive",
+    inconclusive: "secondary",
   };
   return (
     <Badge variant={variants[status] || "default"}>
@@ -53,11 +57,40 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+function RuleEvidence({ report, rule }: { report: Report; rule: Rule }) {
+  const ids = rule.result.evidenceIds?.length ? rule.result.evidenceIds : rule.result.consideredEvidenceIds;
+  if (!ids?.length) return <p className="text-xs">無可引用的證據</p>;
+  const selected = new Set(ids);
+  const items = report.evidenceBundle?.items.filter(item => selected.has(item.id)) || [];
+  return <details className="mt-1 text-xs">
+    <summary>{rule.result.evidenceIds?.length ? "引用證據" : "已檢查的資料"}（{items.length} 筆，最多顯示 3 筆）</summary>
+    {items.slice(0, 3).map(item => <div key={item.id} className="mt-2 break-all">
+      <p>{item.source} · {item.title}</p>
+      <p>{item.eventAt ? "事件 " + item.eventAt : "觀測 " + item.observedAt}</p>
+      <p>{item.url}</p><code>{item.id}</code>
+    </div>)}
+  </details>;
+}
+
 export default function ReportViewer() {
   const { id } = useParams<{ id: string }>();
-  const { currentReport, currentReportMarkdown, isLoadingReport, loadReport } =
+  const { currentReport, currentReportMarkdown, isLoadingReport, loadReport, runVerification, isRunning } =
     useStore();
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const navigate = useNavigate();
+  const [replayError, setReplayError] = useState("");
+  const handleReplay = async () => {
+    if (!id || isRunning) return;
+    setReplayError("");
+    const result = await runVerification({ repo: "", milestone: "", replay_id: id });
+    const copy = useStore.getState().reports.find(r => r.json_path === result.json_path);
+    if (!result.success || !copy) {
+      setReplayError(result.error || "無法開啟重播報告");
+      return;
+    }
+    navigate("/report/" + encodeURIComponent(copy.id));
+  };
 
   const handleExportPdf = async () => {
     if (!id) return;
@@ -133,6 +166,9 @@ export default function ReportViewer() {
         </div>
         {report && (
           <div className="flex items-center gap-2">
+            {report.schemaVersion === 3 && report.evidenceBundle && <Button disabled={isRunning} onClick={handleReplay}>
+              離線重播並另存
+            </Button>}
             <Button
               onClick={handleExportPdf}
               disabled={isExportingPdf}
@@ -150,9 +186,25 @@ export default function ReportViewer() {
         )}
       </div>
 
+      {replayError && <p role="alert" className="text-destructive">{replayError}</p>}
       {/* Summary Cards */}
       {report && (
         <>
+          <Card><CardHeader><CardTitle>判讀方式：{report.semanticMode}</CardTitle></CardHeader><CardContent>
+            {report.runId && <div className="space-y-1 break-all text-sm">
+              <p>執行 ID　{report.runId}</p>
+              {report.replayOf && <p>離線重播來源　{report.replayOf}</p>}
+              <p>事件區間　{report.since || "不限"} 至 {report.until || "不限"}（含起訖）</p>
+              <p>必要規則　{report.requiredStats?.passed} / {report.requiredStats?.total} 通過</p>
+              {report.profile === "gcc-allocation" && <p>自動驗收僅檢查 PR 合併及 CI 成功，其餘八項待人工審閱。</p>}
+              <details><summary>核對 SHA-256</summary><p>規則　{report.rulesHash}</p><p>證據　{report.evidenceHash}</p></details>
+            </div>}
+            {report.semanticWarnings?.map((warning, index) => <p key={index} className="text-sm text-amber-600">{warning}</p>)}
+          </CardContent></Card>
+          {Boolean(report.attachments?.length || report.attachmentWarnings?.length) && <Card><CardHeader><CardTitle>證據截圖</CardTitle></CardHeader><CardContent>
+            {report.attachmentWarnings?.map((warning, index) => <p key={index}>{warning}</p>)}
+            {report.attachments?.filter(a => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a.url)).map(a => <figure key={a.id}><img src={a.url} alt={a.source || "證據截圖"} className="max-w-full rounded" /><figcaption>{a.source}</figcaption></figure>)}
+          </CardContent></Card>}
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -161,12 +213,16 @@ export default function ReportViewer() {
               </CardHeader>
               <CardContent>
                 <StatusBadge status={report.status} />
+                <p className="mt-2 text-xs text-muted-foreground">資料收集：{report.collection?.status || "舊版報告未記錄"}</p>
+                {Boolean(report.collection?.missingSources?.length) && <p className="text-xs">缺少來源：{report.collection?.missingSources.join(", ")}</p>}
+                <p className="text-xs text-muted-foreground">人工審查：{report.reviewStatus === "not_reviewed" ? "尚未審查" : report.reviewStatus || "未記錄"}</p>
+                {report.providerErrors?.map((error, index) => <p key={index} className="text-xs text-destructive">{error.provider}: {error.message}</p>)}
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Score</CardTitle>
+                <CardTitle className="text-sm font-medium">參考分數</CardTitle>
                 <FileText className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
@@ -177,7 +233,7 @@ export default function ReportViewer() {
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">
-                  Rule Pass Rate
+                  全部規則通過率（含選填）
                 </CardTitle>
                 <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
@@ -273,6 +329,9 @@ export default function ReportViewer() {
                         <p className="text-sm text-muted-foreground">
                           {rule.text}
                         </p>
+                        {report.runId && <p className="text-xs">{rule.required === false ? "選填" : "必要"} · {rule.result.semantic.rationale}</p>}
+                        {report.evidenceBundle && <RuleEvidence report={report} rule={rule} />}
+                        {rule.result.evaluation && <p className="text-xs">{rule.result.evaluation.method}：{rule.result.evaluation.status}</p>}
                       </div>
                     </div>
                     <div className="flex items-center gap-4">

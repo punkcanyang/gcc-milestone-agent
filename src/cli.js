@@ -9,15 +9,15 @@
  *   3. 處理單期模式下的輸出路徑解析與依賴期校驗
  *   4. 調用並執行 runMilestoneCheck，並在 finally 清理 Playwright 瀏覽器實例
  */
+import { replayReport } from './milestone-check.js';
 import { Command } from 'commander';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { runMilestoneCheck } from './milestone-check.js';
+import { assertDistinctOutputs, executeSingle, executePipeline } from './execution.js';
 import { closeBrowser } from './providers/browser-runner.js';
-import { loadConfig, resolveOptions } from './config-loader.js';
-import { detectDependencyWarnings, resolvePhaseOutputPaths } from './phase-reports.js';
+import { loadConfig, mergeOptions } from './config-loader.js';
 import { renderBatchDashboardHtml } from './html-report.js';
 
 const program = new Command();
@@ -28,8 +28,12 @@ program
   .option('--config <path>', 'Config file path (default: .gcc-milestone.yaml)')
   .option('--repo <owner/name>', 'GitHub repository, e.g. octocat/hello-world')
   .option('--milestone <text>', 'Milestone definition text')
+  .option('--pipeline', 'Run configured phases in dependency order')
+  .option('--dependency-policy <policy>', 'warn | require-met (default: warn)')
   .option('--phase <id>', 'Milestone phase id from .gcc-milestone.yaml')
-  .option('--since <date>', 'Only collect evidence after ISO date')
+  .option('--since <date>', 'Inclusive event start (ISO date or timestamp with timezone)')
+  .option('--until <date>', 'Inclusive event end (ISO date or timestamp with timezone)')
+  .option('--replay <report.json>', 'Re-evaluate archived evidence offline, optionally with --rules-file')
   .option('--out <path>', 'Output markdown report path')
   .option('--json-out <path>', 'Optional JSON report output path')
   .option('--html-out <path>', 'Optional HTML report output path')
@@ -39,15 +43,24 @@ program
   .option('--providers <list>', 'Comma-separated list of evidence providers (default: github-api)')
   .option('--twitter-handle <handle>', 'Twitter handle to check for social metrics')
   .option('--contract-address <address>', 'Smart contract address to verify')
-  .option('--etherscan-url <url>', 'Etherscan-compatible API URL', 'https://api.etherscan.io/api')
+  .option('--etherscan-url <url>', 'Etherscan-compatible API URL')
   .option('--article-urls <urls>', 'Comma-separated list of article URLs to crawl and verify')
   .option('--discord-invite <code_or_url>', 'Discord invite code or URL to check community metrics')
   .option('--telegram-group <username_or_url>', 'Telegram group username or URL to check community metrics')
-  .option('--semantic-mode <mode>', 'Semantic mode: heuristic | llm (default: heuristic)', 'heuristic')
+  .option('--semantic-mode <mode>', 'Semantic mode: heuristic | llm (default: heuristic)')
   .option('--llm-model <name>', 'OpenAI model when --semantic-mode llm is used (default: gpt-5-mini)')
   .option('--batch <path>', 'Optional batch config file path')
   .action(async (options) => {
     try {
+      if (options.replay) {
+        await assertDistinctOutputs([options, { jsonOut: options.replay }]);
+        const result = await replayReport(options);
+        console.log(result.summary);
+        console.log('Offline replay written:', result.reportPath, result.jsonReportPath, result.htmlReportPath || '');
+        process.exitCode = result.exitCode;
+        return;
+      }
+      if (options.batch && options.pipeline) throw new Error('--batch cannot be combined with --pipeline');
       if (options.batch) {
         const batchPath = path.resolve(process.cwd(), options.batch);
         if (!fsSync.existsSync(batchPath)) {
@@ -63,14 +76,12 @@ program
 
         const globalConfig = loadConfig(process.cwd(), options.config);
 
-        const defaultReportsDir = options.reportsDir || batchConfig.reportsDir || 'reports';
-        const defaultProviders = options.providers || batchConfig.providers || 'github-api';
-        const defaultSince = options.since || batchConfig.since || undefined;
-        const defaultSemanticMode = options.semanticMode || batchConfig.semanticMode || 'heuristic';
-        const defaultLlmModel = options.llmModel || batchConfig.llmModel || 'gpt-5-mini';
-        const defaultProfile = options.profile || batchConfig.profile || undefined;
+        const defaultReportsDir = options.reportsDir || batchConfig.reportsDir || globalConfig.reportsDir || 'reports';
+        const indexHtmlPath = path.resolve(defaultReportsDir, 'index.html');
 
         const batchResults = [];
+        const { batch: _batch, ...explicitCli } = options;
+        const jobs = [];
 
         for (const proj of batchConfig.projects) {
           if (!proj.repo) {
@@ -78,30 +89,7 @@ program
             continue;
           }
 
-          console.log(`\n========================================`);
-          console.log(`[milestone-agent] Evaluating batch project: ${proj.repo}`);
-          console.log(`========================================`);
-
-          const projOptions = {
-            config: options.config,
-            repo: proj.repo,
-            milestone: proj.milestone,
-            phase: proj.phase,
-            since: proj.since || defaultSince,
-            reportsDir: proj.reportsDir || defaultReportsDir,
-            providers: proj.providers || defaultProviders,
-            contractAddress: proj.contractAddress,
-            etherscanUrl: proj.etherscanUrl,
-            articleUrls: proj.articleUrls,
-            discordInvite: proj.discordInvite,
-            telegramGroup: proj.telegramGroup,
-            semanticMode: proj.semanticMode || defaultSemanticMode,
-            llmModel: proj.llmModel || defaultLlmModel,
-            profile: proj.profile || defaultProfile,
-            out: proj.out,
-            jsonOut: proj.jsonOut,
-            htmlOut: proj.htmlOut
-          };
+          const projOptions = { ...explicitCli, repo: proj.repo, milestone: options.milestone || proj.milestone, phase: options.phase || proj.phase };
 
           const projMilestones = proj.milestones || batchConfig.milestones || globalConfig.milestones;
           const projConfig = {
@@ -110,52 +98,32 @@ program
             ...proj,
             milestones: projMilestones
           };
+          jobs.push({ proj, projOptions, projConfig });
+        }
 
+        // 分期不可改寫輸出設定。整批先比對最終指定的路徑，避免先寫完才發現覆寫。
+        const outputs = jobs.map(({ projOptions, projConfig }) => {
+          const { repo, out, jsonOut, htmlOut } = mergeOptions(projOptions, projConfig);
+          return { repo, out, jsonOut, htmlOut };
+        });
+        await assertDistinctOutputs([...outputs, { htmlOut: indexHtmlPath }]);
+        for (const { proj, projOptions, projConfig } of jobs) {
+          console.log(`\n========================================`);
+          console.log(`[milestone-agent] Evaluating batch project: ${proj.repo}`);
+          console.log(`========================================`);
           try {
-            let mergedProj = resolveOptions(projOptions, projConfig);
-            if (mergedProj.phase) {
-              const outputPaths = resolvePhaseOutputPaths({
-                repo: mergedProj.repo,
-                phaseId: mergedProj.phase.id,
-                reportsDir: mergedProj.reportsDir,
-                out: mergedProj.out,
-                jsonOut: mergedProj.jsonOut,
-                htmlOut: mergedProj.htmlOut
-              });
-              const dependencyWarnings = await detectDependencyWarnings({
-                reportsDir: outputPaths.reportsDir,
-                repo: mergedProj.repo,
-                phase: mergedProj.phase
-              });
-              mergedProj = {
-                ...mergedProj,
-                ...outputPaths,
-                dependencyWarnings
-              };
-            } else {
-              const slug = mergedProj.repo.replace(/\//g, '_');
-              const timestamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 15);
-              const base = path.join(mergedProj.reportsDir, `${slug}-${timestamp}`);
-              mergedProj.out = mergedProj.out || `${base}.md`;
-              mergedProj.jsonOut = mergedProj.jsonOut || `${base}.json`;
-              mergedProj.htmlOut = mergedProj.htmlOut || `${base}.html`;
-            }
-
-            if (!mergedProj.milestone) {
-              throw new Error('milestone description is missing');
-            }
-
-            const result = await runMilestoneCheck(mergedProj);
+            const result = await executeSingle(projOptions, { ...projConfig, reportsDir: projConfig.reportsDir || defaultReportsDir }, { automaticOutputs: true });
             console.log(result.summary);
+            if (result.exitCode) process.exitCode = Math.max(process.exitCode || 0, result.exitCode);
 
             const relReportPath = result.reportPath ? path.relative(defaultReportsDir, result.reportPath) : null;
             const relHtmlReportPath = result.htmlReportPath ? path.relative(defaultReportsDir, result.htmlReportPath) : null;
 
             batchResults.push({
               repo: proj.repo,
-              phaseId: mergedProj.phase?.id || null,
-              phaseTitle: mergedProj.phase?.title || null,
-              milestoneText: mergedProj.milestone,
+              phaseId: result.payload.phase?.id || null,
+              phaseTitle: result.payload.phase?.title || null,
+              milestoneText: result.payload.milestone,
               status: result.payload.status,
               score: result.payload.score,
               generatedAt: result.payload.generatedAt,
@@ -163,6 +131,7 @@ program
               htmlReportPath: relHtmlReportPath
             });
           } catch (err) {
+            process.exitCode = 1;
             console.error(`[milestone-agent] Failed evaluating project ${proj.repo}:`, err.message);
             batchResults.push({
               repo: proj.repo,
@@ -181,10 +150,12 @@ program
 
         const dashboardPayload = {
           projects: batchResults,
+          counts: { complete: batchResults.filter(p => !['failed', 'inconclusive'].includes(p.status)).length, failed: batchResults.filter(p => p.status === 'failed').length, inconclusive: batchResults.filter(p => p.status === 'inconclusive').length },
           generatedAt: new Date().toISOString()
         };
+        console.log(`[milestone-agent] Batch counts: ${JSON.stringify(dashboardPayload.counts)}`);
+        if (dashboardPayload.counts.failed) process.exitCode = 1;
         const dashboardHtml = renderBatchDashboardHtml(dashboardPayload);
-        const indexHtmlPath = path.resolve(defaultReportsDir, 'index.html');
         await fs.mkdir(path.dirname(indexHtmlPath), { recursive: true });
         await fs.writeFile(indexHtmlPath, dashboardHtml, 'utf8');
 
@@ -194,45 +165,17 @@ program
         console.log(`========================================`);
       } else {
         const config = loadConfig(process.cwd(), options.config);
-        let merged = resolveOptions(options, config);
-
-        if (merged.phase) {
-          const outputPaths = resolvePhaseOutputPaths({
-            repo: merged.repo,
-            phaseId: merged.phase.id,
-            reportsDir: merged.reportsDir,
-            out: merged.out,
-            jsonOut: merged.jsonOut,
-            htmlOut: merged.htmlOut
+        if (options.pipeline) {
+          if (options.phase) throw new Error('--pipeline and --phase cannot be combined');
+          await executePipeline(options, config, { automaticOutputs: true }, result => {
+            console.log(result.summary);
+            if (result.exitCode) process.exitCode = result.exitCode;
           });
-          const dependencyWarnings = await detectDependencyWarnings({
-            reportsDir: outputPaths.reportsDir,
-            repo: merged.repo,
-            phase: merged.phase
-          });
-          merged = {
-            ...merged,
-            ...outputPaths,
-            dependencyWarnings
-          };
-        } else {
-          merged = {
-            ...merged,
-            out: merged.out || './report.md'
-          };
+          return;
         }
-
-        if (!merged.repo) {
-          console.error('[milestone-agent] --repo is required (via CLI or .gcc-milestone.yaml)');
-          process.exit(1);
-        }
-        if (!merged.milestone) {
-          console.error('[milestone-agent] --milestone is required (via CLI or .gcc-milestone.yaml)');
-          process.exit(1);
-        }
-
-        const result = await runMilestoneCheck(merged);
+        const result = await executeSingle(options, config);
         console.log(result.summary);
+        process.exitCode = result.exitCode || 0;
         console.log(`Report written: ${result.reportPath}`);
         if (result.jsonReportPath) {
           console.log(`JSON report written: ${result.jsonReportPath}`);

@@ -276,7 +276,7 @@ test('renderHtmlReport renders Cross-Phase Progress Comparison when timeline con
     assert.ok(html.includes('Cross-Phase Progress Comparison'), 'should render comparison section header');
     assert.ok(html.includes('comp-table'), 'should have comp-table css class');
     assert.ok(html.includes('Latest Delta'), 'should have Latest Delta column header');
-    assert.ok(html.includes('Overall Score'), 'should compare Overall Score');
+    assert.ok(html.includes('Reference Score (not completion)'), 'should compare the explicitly labeled reference score');
     assert.ok(html.includes('Rule Pass Rate'), 'should compare Rule Pass Rate');
     assert.ok(html.includes('Commits'), 'should compare Commits count');
     assert.ok(html.includes('GitHub Stars'), 'should compare GitHub Stars');
@@ -336,3 +336,14 @@ test('renderHtmlReport hides Cross-Phase Progress Comparison if less than 2 ran 
  * 3. 模組依賴：
  *    - html-report.js (renderHtmlReport, renderBatchDashboardHtml)
  */
+
+test('inconclusive reports show source errors and remain separate in batch totals', () => {
+    const html = renderHtmlReport(makePayload({status:'inconclusive',collection:{status:'incomplete',missingSources:['github-actions']},providerErrors:[{provider:'github-api',message:'forbidden <script>unsafe</script>'}]}));
+    assert.match(html,/Collection: incomplete/);
+    assert.match(html,/github-actions/);
+    assert.match(html,/forbidden &lt;script&gt;unsafe&lt;\/script&gt;/);
+    assert.ok(!html.includes('<script>unsafe</script>'));
+    const batch = renderBatchDashboardHtml({projects:[{repo:'a/b',status:'inconclusive',score:80},{repo:'c/d',status:'failed',score:0},{repo:'e/f',status:'not_met',score:0}]});
+    assert.match(batch,/Complete: 1 · Inconclusive: 1 · Failed: 1/);
+    assert.match(batch,/value="inconclusive"/);
+});
