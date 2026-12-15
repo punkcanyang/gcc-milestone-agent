@@ -14,6 +14,13 @@ import { mergePhaseOptions, selectPhase, validateMilestones } from './phase-conf
 
 const CONFIG_FILE = '.gcc-milestone.yaml';
 
+// 保留日期原文，避免 YAML 在驗證前將不存在的日期自動轉到下個月。
+const configSchema = yaml.CORE_SCHEMA.extend({ implicit: [yaml.types.merge] });
+
+export function parseConfigYaml(raw) {
+  return yaml.load(raw, { schema: configSchema });
+}
+
 export function loadConfig(cwd = process.cwd(), configPath = CONFIG_FILE) {
   const filePath = path.isAbsolute(configPath)
     ? configPath
@@ -21,7 +28,7 @@ export function loadConfig(cwd = process.cwd(), configPath = CONFIG_FILE) {
   if (!fs.existsSync(filePath)) return {};
 
   const raw = fs.readFileSync(filePath, 'utf8');
-  const parsed = yaml.load(raw);
+  const parsed = parseConfigYaml(raw);
   if (!parsed || typeof parsed !== 'object') return {};
 
   return parsed;

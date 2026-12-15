@@ -14,10 +14,9 @@ import { Command } from 'commander';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import yaml from 'js-yaml';
 import { assertDistinctOutputs, executeSingle, executePipeline } from './execution.js';
 import { closeBrowser } from './providers/browser-runner.js';
-import { loadConfig, mergeOptions } from './config-loader.js';
+import { loadConfig, mergeOptions, parseConfigYaml } from './config-loader.js';
 import { renderBatchDashboardHtml } from './html-report.js';
 
 const program = new Command();
@@ -68,7 +67,7 @@ program
           process.exit(1);
         }
         const batchRaw = fsSync.readFileSync(batchPath, 'utf8');
-        const batchConfig = yaml.load(batchRaw);
+        const batchConfig = parseConfigYaml(batchRaw);
         if (!batchConfig || typeof batchConfig !== 'object' || !Array.isArray(batchConfig.projects)) {
           console.error('[milestone-agent] batch config must define a "projects" array');
           process.exit(1);

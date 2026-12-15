@@ -82,7 +82,9 @@ export default function History() {
                   className="flex items-center justify-between rounded-lg border p-4 hover:bg-accent/50 transition-colors"
                 >
                   <div className="space-y-1">
-                    <p className="font-medium">{report.repo}</p>
+                    <p className="font-medium">
+                      {report.repo} {report.replay_of != null && <Badge variant="outline">Offline replay</Badge>}
+                    </p>
                     <p className="text-sm text-muted-foreground">
                       {report.milestone}
                     </p>

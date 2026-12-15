@@ -30,6 +30,9 @@ export interface VerificationResult {
 }
 
 export interface ReportSummary {
+  run_id?: string | null;
+  phase_id?: string | null;
+  replay_of?: string | null;
   id: string;
   repo: string;
   milestone: string;

@@ -52,6 +52,9 @@ pub struct VerificationResult {
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReportSummary {
+    pub run_id: Option<String>,
+    pub phase_id: Option<String>,
+    pub replay_of: Option<String>,
     pub id: String,
     pub repo: String,
     pub milestone: String,
@@ -244,6 +247,29 @@ fn scoped_path(path: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {
         Err("Report path is outside configured report directories".into())
     }
 }
+fn report_summary(path: &Path, json: &Value) -> Option<ReportSummary> {
+    // 自訂匯出副本不屬於分期歷史，與 CLI 的相依判定使用同一份正式報告。
+    if let Some(name) = json["phaseArchive"].as_str() {
+        if path.file_name()?.to_str()? != name {
+            return None;
+        }
+    }
+    Some(ReportSummary {
+        id: path.file_stem()?.to_string_lossy().into(),
+        run_id: json["runId"].as_str().map(String::from),
+        phase_id: json["phase"]["id"].as_str().map(String::from),
+        replay_of: json["replayOf"].as_str().map(String::from),
+        repo: json["repo"].as_str()?.into(),
+        milestone: json["milestone"].as_str().unwrap_or("").into(),
+        score: json["score"].as_u64().unwrap_or(0) as u32,
+        status: json["status"].as_str().unwrap_or("unknown").into(),
+        date: json["generatedAt"].as_str()?.into(),
+        report_path: path.with_extension("md").to_string_lossy().into(),
+        json_path: Some(path.to_string_lossy().into()),
+        html_path: Some(path.with_extension("html").to_string_lossy().into()),
+    })
+}
+
 #[tauri::command]
 pub async fn list_reports(app_handle: AppHandle) -> Result<Vec<ReportSummary>, String> {
     let mut reports = Vec::new();
@@ -267,20 +293,9 @@ pub async fn list_reports(app_handle: AppHandle) -> Result<Vec<ReportSummary>, S
                 Ok(value) => value,
                 Err(_) => continue,
             };
-            if !json["repo"].is_string() || !json["generatedAt"].is_string() {
-                continue;
+            if let Some(summary) = report_summary(&path, &json) {
+                reports.push(summary);
             }
-            reports.push(ReportSummary {
-                id: path.file_stem().unwrap().to_string_lossy().into(),
-                repo: json["repo"].as_str().unwrap().into(),
-                milestone: json["milestone"].as_str().unwrap_or("").into(),
-                score: json["score"].as_u64().unwrap_or(0) as u32,
-                status: json["status"].as_str().unwrap_or("unknown").into(),
-                date: json["generatedAt"].as_str().unwrap().into(),
-                report_path: path.with_extension("md").to_string_lossy().into(),
-                json_path: Some(path.to_string_lossy().into()),
-                html_path: Some(path.with_extension("html").to_string_lossy().into()),
-            });
         }
     }
     reports.sort_by(|a, b| b.date.cmp(&a.date));
@@ -381,6 +396,23 @@ pub async fn export_pdf_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn summary_keeps_replay_and_phase_ids_without_guessing_legacy_phases() {
+        let path = Path::new("report.json");
+        let mut data = json!({"repo":"qa/repo","generatedAt":"2026-01-01","milestone":"M1"});
+        let legacy = report_summary(path, &data).unwrap();
+        assert!(legacy.phase_id.is_none() && legacy.replay_of.is_none());
+        data["phase"] = json!({"id":"M10"});
+        data["runId"] = json!("new");
+        data["replayOf"] = json!("old");
+        let summary = serde_json::to_value(report_summary(path, &data)).unwrap();
+        assert_eq!(summary["phase_id"], "M10");
+        assert_eq!(summary["run_id"], "new");
+        assert_eq!(summary["replay_of"], "old");
+        data["phaseArchive"] = json!("official.json");
+        assert!(report_summary(path, &data).is_none());
+        assert!(report_summary(Path::new("official.json"), &data).is_some());
+    }
     #[test]
     fn replay_rejects_live_options_and_project_writes() {
         let mut request: VerificationRequest =

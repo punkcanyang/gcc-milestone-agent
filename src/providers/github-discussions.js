@@ -42,6 +42,7 @@ function buildDiscussionsQuery(owner, name, cursor = null) {
           pageInfo { hasNextPage endCursor }
           totalCount
           nodes {
+            id
             title
             url
             createdAt

@@ -102,6 +102,10 @@ async function readReportCandidate(file) {
   };
 }
 
+function isOfficialReport(payload, name) {
+  return payload?.replayOf == null && (payload?.phaseArchive == null || payload.phaseArchive === name);
+}
+
 function candidateWithTime(candidate, warnings) {
   const generatedAtTime = parseGeneratedAt(candidate.payload?.generatedAt);
   if (generatedAtTime !== null) {
@@ -136,7 +140,7 @@ export async function detectDependencyWarnings({ reportsDir = 'reports', repo, p
       const candidate = await readReportCandidate(file);
       const payload = candidate.payload;
       const id = payload?.phase?.id;
-      if (payload?.repo !== repo || payload.replayOf != null || !dependencies.includes(id)) continue;
+      if (payload?.repo !== repo || !isOfficialReport(payload, entry.name) || !dependencies.includes(id)) continue;
       const timed = candidateWithTime(candidate, warnings);
       const previous = latestById.get(id);
       if (!previous || compareCandidates(timed, previous) < 0) latestById.set(id, timed);
@@ -189,7 +193,7 @@ export async function loadPhaseTimelineData({
       continue;
     }
     const payload = candidate.payload;
-    if (payload?.repo !== repo || !payload?.phase?.id || payload.replayOf != null) continue;
+    if (payload?.repo !== repo || !payload?.phase?.id || !isOfficialReport(payload, entry.name)) continue;
     // 時間軸只需要摘要，不必保留圖片、原文或巢狀歷史。
     const { phase, status, score, generatedAt, rulePassRate, evidenceCounts, communityHealth } = payload;
     candidate.payload = { phase, status, score, generatedAt, rulePassRate, evidenceCounts, communityHealth };

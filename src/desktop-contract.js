@@ -1,9 +1,9 @@
 /** __ai_context__：桌面資料庫記錄轉成 CLI 使用的同一份設定；不在 Rust 重做 YAML 合併。 */
-import yaml from 'js-yaml';
+import { parseConfigYaml } from './config-loader.js';
 import { validateMilestones } from './phase-config.js';
 
 export function projectConfig(project) {
-  const config = yaml.load(project.configYaml || '{}') || {};
+  const config = parseConfigYaml(project.configYaml || '{}') || {};
   if (typeof config !== 'object' || Array.isArray(config)) throw new Error('Project YAML must be an object');
   if (config.repo && config.repo !== project.repo) throw new Error('Project YAML repo differs from the managed repository');
   const phases = project.phases || [];

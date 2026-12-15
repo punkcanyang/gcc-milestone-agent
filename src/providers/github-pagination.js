@@ -22,21 +22,37 @@ export async function collectPages(initial, fetchPage, {
     const data = [];
     const info = { pages: 0, maxPages, fetched: 0, truncated: false };
     const visited = new Set();
+    const seen = new Set();
     let cursor = initial;
     do {
         visited.add(cursor);
         const page = await fetchPage(cursor);
         assert(Array.isArray(page.data), `Expected array from ${resourceName} API page`);
-        data.push(...page.data);
-        info.fetched = data.length;
+        // 分頁網址不同仍可能重複同一筆資料。各端點有獨立的識別碼集合。
+        for (const row of page.data) {
+            const id = row.id ?? row.sha ?? row.login ?? row.url ?? row.html_url;
+            if (id != null && seen.has(id)) {
+                info.duplicates = (info.duplicates || 0) + 1;
+                continue;
+            }
+            if (id != null) seen.add(id);
+            data.push(row);
+        }
+        info.fetched += page.data.length;
         info.pages++;
-        if (Number.isSafeInteger(page.total)) info.total = Math.max(info.total ?? 0, page.total);
+        if (Number.isSafeInteger(page.total)) {
+            if (info.total != null && info.total !== page.total) info.stopReason = 'total changed between pages';
+            info.total = page.total;
+        }
+        if (info.duplicates) info.stopReason = 'duplicate records';
+        if (info.total < info.fetched) info.stopReason = 'more records than reported total';
+        if (info.stopReason) break;
 
-        if (sinceIso && updatedAt && page.data.length && Date.parse(updatedAt(page.data.at(-1))) < Date.parse(sinceIso)) {
+        cursor = page.next;
+        if (cursor && sinceIso && updatedAt && page.data.length && Date.parse(updatedAt(page.data.at(-1))) < Date.parse(sinceIso)) {
             info.stoppedAtSince = true;
             break;
         }
-        cursor = page.next;
         if (!cursor) {
             if (info.total > data.length || page.hasNext) info.stopReason = 'missing next page';
             break;

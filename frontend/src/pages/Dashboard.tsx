@@ -194,7 +194,9 @@ export default function Dashboard() {
   let inconclusiveRuns = 0;
   let totalScores = 0;
 
-  const parsedReports = reports.map((r) => {
+  // 重播副本只保留在歷史頁，不加入驗證總數、趨勢或最新狀態。
+  const officialReports = reports.filter((r) => r.replay_of == null);
+  const parsedReports = officialReports.map((r) => {
     totalRuns += 1;
     totalScores += r.score;
     if (r.status === "met") passedRuns += 1;
@@ -222,7 +224,7 @@ export default function Dashboard() {
     { name: "列管項目", value: totalProjects.toString(), icon: FolderKanban, color: "text-blue-500" },
     { name: "累計校驗", value: totalRuns.toString(), icon: FileText, color: "text-purple-500" },
     { name: "均分 / 通過率", value: `${avgScore} 分 (${passRate}%)`, icon: TrendingUp, color: "text-green-500" },
-    { name: "异常异常状态", value: failedRuns.toString(), icon: AlertTriangle, color: "text-red-500" },
+    { name: "未達標", value: failedRuns.toString(), icon: AlertTriangle, color: "text-red-500" },
   ];
 
   const pieData = [
@@ -423,7 +425,7 @@ export default function Dashboard() {
               const phasesList = projWithPhases.phases;
 
               // Find verification runs of this repository
-              const repoRuns = reports.filter((r) => r.repo.toLowerCase() === proj.repo.toLowerCase());
+              const repoRuns = officialReports.filter((r) => r.repo.toLowerCase() === proj.repo.toLowerCase());
               const latestRun = repoRuns[0]; // Sort order is descending
 
               return (
@@ -506,12 +508,7 @@ export default function Dashboard() {
 
                         {phasesList.map((ph) => {
                           // Find latest run for this phase on this repo
-                          const phRun = repoRuns.find((r) => {
-                            // If reports don't have phase object (old runs), matching is fallback
-                            // Our updated save_run_result logs phase_id, which we map here.
-                            // Currently, match via report milestone description pattern as fallback
-                            return r.milestone.includes(`Phase ${ph.phase_id}`) || r.milestone.includes(ph.phase_id);
-                          });
+                          const phRun = repoRuns.find((r) => r.phase_id === ph.phase_id);
 
                           const isChecking = (checkingPhase?.projectId === proj.id && checkingPhase?.phaseId === ph.phase_id) || (activeProjectId === proj.id && activePhaseId === ph.phase_id);
                           const statusColor = phRun ? COLORS[phRun.status] || COLORS.pending : COLORS.pending;

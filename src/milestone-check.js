@@ -585,6 +585,8 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
       throw new Error('Offline replay differs from the recorded decision. Check the engine version.');
     }
   }
+  // 自訂 JSON 可能也在 reportsDir。只有最後發布的正式檔可作為相依依據。
+  if (phaseJsonOut) payload.phaseArchive = path.basename(phaseJsonOut);
   sealReport(payload, evidence, config);
   const report = buildReport({ ...shared, communityHealthMarkdown }) +
     (images.attachments.length ? '\n## Visual Evidence\n' + images.attachments.map(a => `![${a.source || 'screenshot'}](${a.url})`).join('\n') : '') +
@@ -594,17 +596,18 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   const htmlReportPath = options.htmlOut ? path.resolve(options.htmlOut) : null;
   const automaticArchive = !options.jsonOut && !phaseJsonOut;
   const jsonReportPath = path.resolve(options.jsonOut || phaseJsonOut || path.join('.gcc-milestone', 'runs', runId + '.json'));
-  const jsonPaths = new Set([jsonReportPath]);
-  if (phaseJsonOut) jsonPaths.add(path.resolve(phaseJsonOut));
+  const archive = phaseJsonOut && path.resolve(phaseJsonOut);
   const write = async (file, data, exclusive = false) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, data, { encoding: 'utf8', flag: original || exclusive ? 'wx' : 'w' });
   };
   const serialized = JSON.stringify(payload, null, 2);
-  for (const file of jsonPaths) await write(file, serialized, automaticArchive);
   await write(reportPath, report);
   if (htmlReportPath) await write(htmlReportPath, renderHtmlReport(payload));
+  if (jsonReportPath !== archive) await write(jsonReportPath, serialized, automaticArchive);
   if (!original && collection.status === 'complete') await saveSnapshot(repo, { score, status, communityHealth, counts });
+  // 正式分期檔最後才建立，避免失敗執行放行下一期，亦不得覆寫歷史檔。
+  if (archive) await write(archive, serialized, true);
 
   return {
     summary: `[${status}] ${repo} milestone score ${score}/100 (activity:${scores.activityScore} required:${payload.requiredStats.passed}/${payload.requiredStats.total} rules:${ruleEval.passRate}% commits:${counts.commits} prs:${counts.pulls} issues:${counts.issues} releases:${counts.releases})`,
