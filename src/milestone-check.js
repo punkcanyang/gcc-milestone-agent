@@ -8,6 +8,7 @@
  *   3. 計算加權分數並生成 Markdown/JSON/HTML 報告
  * 關鍵依賴：providers/（證據收集）, rule-engine.js, html-report.js
  */
+import { plainReview } from './quick-start.js';
 import { collectDeliveryEvidence } from './delivery-evidence.js';
 import { evaluateDelivery, reviewChanges } from './delivery.js';
 import crypto from 'node:crypto';
@@ -338,7 +339,7 @@ function buildReport({
   ruleEval,
   collection,
   providerErrors,
-  communityHealthMarkdown, proposalSection
+  communityHealthMarkdown, proposalSection, plainSection
 }) {
   // WHY: 如果有 provider 收集失敗，在報告中標記
   const required = requiredStats(ruleEval);
@@ -368,6 +369,8 @@ function buildReport({
     formatPhaseSection(phase) +
     `- Required checks passed: ${required.passed}/${required.total}\n` +
     `- Rule Pass Rate: ${ruleEval.passRate}% (${ruleEval.passed}/${ruleEval.total}, including optional)\n\n` +
+    (plainSection ? `## ${plainSection.title} · ${plainSection.result}\n\n${plainSection.counts}\n\n${plainSection.note}\n\n` +
+      plainSection.rows.map(row => '    ' + [row.label, row.title, row.next].join(' · ').replace(/[\r\n]+/g, ' ')).join('\n') + '\n\n' : '') +
     `## Evidence Summary\n` +
     `- Commits counted: ${counts.commits}\n` +
     `- Pull requests counted: ${counts.pulls}\n` +
@@ -617,9 +620,11 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
   }
   // 自訂 JSON 可能也在 reportsDir。只有最後發布的正式檔可作為相依依據。
   if (phaseJsonOut) payload.phaseArchive = path.basename(phaseJsonOut);
+  const review = plainReview({ ...payload, config });
+  if (review) payload.plainReview = review;
   sealReport(payload, evidence, config);
   const report = buildReport({ ...shared, communityHealthMarkdown,
-    proposalSection: plan && deliveryMarkdown(plan, ruleEval.rules, evidence) }) +
+    plainSection: review, proposalSection: plan && deliveryMarkdown(plan, ruleEval.rules, evidence) }) +
     (images.attachments.length ? '\n## Visual Evidence\n' + images.attachments.map(a => `![${a.source || 'screenshot'}](${a.url})`).join('\n') : '') +
     (images.warnings.length ? '\n## Attachment Warnings\n' + images.warnings.join('\n') : '');
 

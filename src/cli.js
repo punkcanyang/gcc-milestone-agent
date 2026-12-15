@@ -9,6 +9,8 @@
  *   3. 處理單期模式下的輸出路徑解析與依賴期校驗
  *   4. 調用並執行 runMilestoneCheck，並在 finally 清理 Playwright 瀏覽器實例
  */
+import { discoverPlan } from './discovery.js';
+import { quickOptions } from './quick-start.js';
 import { replayReport } from './milestone-check.js';
 import { Command } from 'commander';
 import fs from 'node:fs/promises';
@@ -26,6 +28,8 @@ const program = new Command();
 program
   .name('milestone-agent')
   .description('Milestone proof collector for GCC grant workflows')
+  .option('--quick <repo>', 'Check the last 30 days of repository activity using a GitHub URL or owner/name')
+  .option('--discover <plan>', 'Suggest matching GitHub evidence for a draft without running verification')
   .option('--config <path>', 'Config file path (default: .gcc-milestone.yaml)')
   .option('--proposal <source>', 'Import GitHub Issue/Discussion, Markdown, text or PDF. Use - for stdin')
   .option('--plan-out <path>', 'Save an editable proposal draft to a new JSON file')
@@ -58,6 +62,24 @@ program
   .option('--batch <path>', 'Optional batch config file path')
   .action(async (options) => {
     try {
+      if (options.quick != null || options.discover != null) {
+        const allowed = options.quick != null ? ['quick', 'reportsDir'] : ['discover', 'planPhase', 'since', 'until'];
+        if (Object.keys(options).some(k => !allowed.includes(k))) throw new Error('Conflicting quick or discovery options');
+        if (options.quick != null) {
+          const result = await executeSingle({ ...quickOptions(options.quick), reportsDir: options.reportsDir },
+            {}, { automaticOutputs: true });
+          console.log(result.summary);
+          console.log(result.payload.plainReview.note);
+          console.log('Reports:', result.reportPath, result.jsonReportPath, result.htmlReportPath);
+          process.exitCode = result.exitCode;
+        } else {
+          const draft = JSON.parse(await fs.readFile(options.discover, 'utf8'));
+          const evidence = await discoverPlan(draft, options);
+          process.stdout.write(JSON.stringify(evidence, null, 2) + '\n');
+          if (evidence.warnings.length) process.exitCode = 2;
+        }
+        return;
+      }
       if (options.proposal || options.plan) {
         const allowed = new Set(['semanticMode', 'llmModel', ...(options.proposal
           ? ['proposal','planOut','repo']

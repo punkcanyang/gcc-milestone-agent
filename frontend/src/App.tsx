@@ -1,4 +1,5 @@
 import { Routes, Route } from "react-router-dom";
+import Start, { Demo } from "./pages/Start";
 import Layout from "./components/Layout";
 import Proposal from "./pages/Proposal";
 import Dashboard from "./pages/Dashboard";
@@ -12,7 +13,9 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Start />} />
+        <Route path="demo" element={<Demo />} />
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="proposal" element={<Proposal />} />
         <Route path="new" element={<NewVerification />} />
         <Route path="report/:id" element={<ReportViewer />} />

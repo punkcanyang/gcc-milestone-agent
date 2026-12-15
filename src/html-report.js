@@ -338,6 +338,11 @@ export function renderHtmlReport(payload) {
     ${payload.replayOf ? `<div>Offline replay of ${esc(payload.replayOf)}</div>` : ''}
     <details style="overflow-wrap:anywhere"><summary>SHA-256</summary>Rules: ${esc(payload.rulesHash)}<br>Evidence: ${esc(payload.evidenceHash)}</details>` : ''}
   </div>
+  ${payload.plainReview ? sectionTitle(payload.plainReview.title) + `<div class="card" style="overflow-wrap:anywhere">
+    <strong>${esc(payload.plainReview.result)}</strong> · ${esc(payload.plainReview.counts)}
+    <p>${esc(payload.plainReview.note)}</p>
+    ${payload.plainReview.rows.map(r => `<p><b>${esc(r.label)} · ${esc(r.title)}</b><br>${esc(r.next)}</p>`).join('')}
+  </div>` : ''}
   ${renderPhaseInfo(payload)}
   ${renderTimeline(payload)}
   ${renderComparison(payload)}

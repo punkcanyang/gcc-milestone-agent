@@ -1,3 +1,4 @@
+import PlainReview from "../components/PlainReview";
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
@@ -158,7 +159,7 @@ export default function ReportViewer() {
             Back to History
           </Link>
           <h1 className="text-3xl font-bold tracking-tight mt-2">
-            Report Viewer
+            驗收報告
           </h1>
           <p className="text-muted-foreground">
             {report?.repo || "Unknown repository"}
@@ -190,6 +191,7 @@ export default function ReportViewer() {
       {/* Summary Cards */}
       {report && (
         <>
+          <PlainReview report={report} />
           <Card><CardHeader><CardTitle>判讀方式：{report.semanticMode}</CardTitle></CardHeader><CardContent>
             {report.runId && <div className="space-y-1 break-all text-sm">
               <p>執行 ID　{report.runId}</p>
@@ -205,7 +207,6 @@ export default function ReportViewer() {
                     <ul>{i.metadata?.files?.map(f => <li key={f.path}>[{f.kind}] {f.path} +{f.additions} −{f.deletions} {f.unavailable && "差異不完整"}</li>)}</ul>
                   </details>)}
               </>}
-              {report.profile === "gcc-allocation" && <p>自動驗收僅檢查 PR 合併及 CI 成功，其餘八項待人工審閱。</p>}
               <details><summary>核對 SHA-256</summary><p>規則　{report.rulesHash}</p><p>證據　{report.evidenceHash}</p></details>
             </div>}
             {report.semanticWarnings?.map((warning, index) => <p key={index} className="text-sm text-amber-600">{warning}</p>)}

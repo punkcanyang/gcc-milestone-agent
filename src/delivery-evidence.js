@@ -108,7 +108,7 @@ async function mergeFiles(repo, sha) {
   return files;
 }
 
-async function compareRelease(repo, sha, tag) {
+export async function compareRelease(repo, sha, tag) {
   const target = await (await githubJson(`repos/${repo}/commits/${encodeURIComponent(tag)}?per_page=1`)).json();
   const targetSha = target?.sha, committedAt = target?.commit?.committer?.date;
   if (!/^[a-f0-9]{40}$/.test(targetSha) || !isIsoTimestamp(committedAt)) throw new Error('Invalid release target');
@@ -133,6 +133,12 @@ export async function collectDeliveryEvidence(raw, plan, { since, until }) {
   };
   if (pulls.some(i => i.metadata.merged == null)) warn('PR merge state is unknown');
   const merged = pulls.filter(i => i.metadata.merged === true && inWindow(i.metadata.mergedAt));
+  if (new Set(merged.map(p => p.metadata.number)).size !== merged.length) warn('收到重複的 PR 編號，無法確認合併提交。');
+  for (const c of commitments) {
+    if (c.expectedSha && !merged.some(p => String(p.metadata.number) === c.pr && p.metadata.mergeSha === c.expectedSha)) {
+      warn(c.id + ' 原先建議的合併提交已變更或無法讀取，請重新探索。');
+    }
+  }
   if (merged.length > MAX_MERGES) warn('More than 20 merged PRs. Narrow the period or specify PR numbers.');
   let bytes = 0, compares = 0;
   for (const pull of merged.slice(0, MAX_MERGES)) {

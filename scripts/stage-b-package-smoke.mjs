@@ -26,6 +26,19 @@ const proposal = spawnSync(node, [path.join(engine, 'src/desktop-bridge.js')], {
 });
 assert.equal(proposal.status, 0, proposal.stdout + proposal.stderr);
 assert.equal(JSON.parse(proposal.stdout.split('\n')[0]).result.draft.commitments[0].text, 'Deliver PDF export');
+// 檢查打包內容包含新手探索所需的模組，並且探索不建立驗收報告。
+const offline = path.join(sandbox, 'proposal-fetch.mjs');
+await fs.copyFile(path.join(root, 'test/fixtures/proposal-fetch.mjs'), offline);
+const plan = JSON.parse(await fs.readFile(path.join(root, 'docs/examples/proposal-plan.json'), 'utf8'));
+plan.commitments = plan.commitments.map(c => ({ ...c, path: '', marker: '', testPath: '', testMarker: '', workflow: '' }));
+const lookup = spawnSync(node, ['--import', offline, path.join(engine, 'src/desktop-bridge.js')], {
+  cwd: sandbox, env: { ...env, GCC_PROPOSAL_FIXTURE: 'ok' }, encoding: 'utf8', timeout: 30000,
+  input: JSON.stringify({ version: 1, workspace: input.workspace, discover: true, plan })
+});
+assert.equal(lookup.status, 0, lookup.stdout + lookup.stderr);
+const found = JSON.parse(lookup.stdout.split('\n')[0]).result;
+assert.equal(found.json_path, undefined);
+assert.deepEqual(found.discovery.suggestions.map(s => s.criteria.marker), ['exportPdf']);
 const run=spawnSync(node,['--import',fixture,path.join(engine,'src/desktop-bridge.js')],{cwd:sandbox,env,input:JSON.stringify(input),encoding:'utf8',timeout:30000});
 assert.equal(run.status,0,run.stdout+run.stderr);
 const results=run.stdout.trim().split('\n').map(JSON.parse).filter(e=>e.event==='result').map(e=>e.result);

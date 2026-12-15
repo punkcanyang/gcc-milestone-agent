@@ -2,7 +2,15 @@
 
 用同一套规则检查项目交付，保存证据，并在评审时离线重放。命令行和桌面应用共用验收逻辑。最终审批和资金分配由评审人决定。
 
-[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [提案验收修改与测试](docs/reviews/2026-12-15-de.md)
+[快速上手](README.zh-CN.quick.md) · [English](README.md) · [示例报告](docs/examples/gcc-report.md) · [新手流程与测试](docs/reviews/2026-12-15-fghi.md) · [提案验收记录](docs/reviews/2026-12-15-de.md)
+
+## 选择入门方式
+
+- **试用。** 桌面首页点「試用範例」，对照两项承诺，展开各自的判定依据。数据来自内置示例，不联网，也不保存为正式记录。
+- **只有仓库。** 输入仓库首页链接，点「開始檢查」，或使用 `node src/cli.js --quick owner/name`。默认查看过去 30 天的活动。合并和自动化流程可能来自不同提交，时间范围按流程创建时间筛选。
+- **有申请书。** 点「匯入申請書」，或者从首页输入 GitHub Issue 或 Discussion 链接。先核对草稿，确认实际交付仓库，再查询 GitHub。
+
+新手流程生成的报告在桌面、Markdown、HTML 和 JSON 的 `plainReview` 字段提供繁体中文摘要。摘要会分别显示符合条件、部分符合、未符合条件和待确认的数量。整体待确认时，已查明的活动仍保留原判定。选择「查看證據與判定依據」核对详情。
 
 ## 离线查看验收过程
 
@@ -27,13 +35,18 @@ node src/cli.js --proposal docs/examples/proposal.md --plan-out draft.json
 
 1. **导入自己的申请书。** 桌面选择「提案驗收」。命令行用 `--proposal` 指定 Markdown、纯文本、可提取文字的 PDF、GitHub Issue 或 Discussion 链接。标准输入用 `-`。Discussion 需要 `GITHUB_TOKEN` 或 `GH_TOKEN`。单个文件最多 8 MiB，PDF 最多 100 页，正文最多 120,000 字符。扫描件需要另备文字稿。
 2. **核对草稿。** 本机解析支持期别标题、条列与简单表格。检查是否漏项，确认 `project` 和实际交付仓库 `repo`。保留完整 `source`，每项的 `quote` 必须能在正文中找到。核对 `phase`、`due` 和 `amount`。金额仅供复核，同一期的预算可能重复出现。最多 50 项。
-3. **填写验收条件。** `path` 和 `testPath` 是仓库内的完整相对路径。`marker` 和 `testMarker` 要在新增行出现，区分大小写，至少三个字符。代码交付还要填 `workflow`，要求同一次合并包含实现和测试，且同一 SHA 的 push 工作流成功。文本说明文件可只填 `path` 和 `marker`。可选 `pr` 限定编号，`releaseTag` 要求正式版本包含该提交。
-4. **确认后采集。** 示例仓库 `qa/demo` 为虚构数据。将草稿改为真实项目后再执行下方命令。输出包括 Markdown、JSON 和 HTML。省略 `--plan-phase` 可检查所有期别。验收清单与 YAML 流水线相互独立。
+3. **寻找候选证据。** 点「自動尋找證據」，逐项检查文件、行号、测试名称和工作流程。勾选「採用」才会带入条件。需要发布正式版时可另选标签。未匹配的项目可保留待确认。更改范围、编辑草稿或重新搜索会清除本轮勾选。
+4. **手动填写。** 展开「進階設定」。 `path` 和 `testPath` 是仓库内的完整相对路径。`marker` 和 `testMarker` 要在新增行出现，区分大小写，至少三个字符。代码交付还要填 `workflow`，要求同一次合并包含实现和测试，且同一 SHA 的 push 工作流成功。文本说明文件可只填 `path` 和 `marker`。可选 `pr` 限定编号，`releaseTag` 要求正式版本包含该提交。
+5. **确认后采集。** 示例仓库 `qa/demo` 为虚构数据。将草稿改为真实项目后再执行下方命令。输出包括 Markdown、JSON 和 HTML。省略 `--plan-phase` 可检查所有期别。验收清单与 YAML 流水线相互独立。
 
 ```sh
 node src/cli.js --plan draft.json --confirm-plan --plan-phase M1 \
   --since 2026-10-01 --reports-dir reports
 ```
+
+命令行可以先运行 `node src/cli.js --discover draft.json --plan-phase M1 --since 2026-10-01`。命令只向标准输出写入 JSON，不会改写草稿、报告或快照。按编号把认可的 `criteria` 复制到相应承诺，保留 `pr` 和 `expectedSha`。按需从 `released` 选择 `releaseTag`。确认后重新采集，指定提交变化或消失时需要重新核对。
+
+候选来自新增行中的标识符与测试名称，使用有限的中英文词汇匹配。使用建议条件时，同一提交的同名 push 工作流只看范围内创建时间最晚且已完成的记录。同一时刻出现冲突结果时需人工核对。每项最多推荐一次合并，已有条件不会被自动替换。每个候选最多查看三个符合时间范围的版本，每次探索最多额外比对十二次。脚本命名、语言或工作流名称不匹配时可能没有建议。请根据实际证据自行补充。探索不调用模型，采集警告的退出码为 2。
 
 `due` 包含 UTC 当天，`--until` 为精确上限，两者取较早者。已完成 CI 的最后更新时间用作保守判断。正式版本记录采集时的标签目标 SHA，无法还原标签曾经指向的所有提交。
 

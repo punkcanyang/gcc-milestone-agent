@@ -47,9 +47,10 @@ export async function modelJson(instructions, data, model) {
 }
 
 async function githubProposal(ref) {
-  const match = /^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/(issues|discussions)\/([1-9]\d*)\/?(?:[?#].*)?$/.exec(ref);
+  const match = /^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/(issues|discussions)\/([1-9]\d*)\/?(?:[?#].*)?$/i.exec(ref);
   if (!match || !validRepo(match[1])) throw new Error('Expected a GitHub Issue or Discussion URL');
-  const [, repo, kind, number] = match;
+  const [, repo, resource, number] = match;
+  const kind = resource.toLowerCase();
   let post;
   if (kind === 'issues') {
     post = await (await githubJson(`repos/${repo}/issues/${number}`)).json();
@@ -225,6 +226,11 @@ export async function draftProposal(source, { repo, semanticMode = 'heuristic', 
 
 export function confirmPlan(plan, { confirmPlan, planPhase } = {}) {
   if (confirmPlan !== true) throw new Error('Review commitments and criteria first, then use --confirm-plan');
+  return reviewScope(plan, planPhase);
+}
+
+// 探索與正式驗收共用輸入校驗。此函式不代表評審已確認。
+export function reviewScope(plan, planPhase) {
   if (plan?.version !== 1 || !validRepo(plan.repo) || typeof plan.project !== 'string' || !plan.project.trim() ||
       typeof plan.source?.text !== 'string' || !plan.source.text.trim() || plan.source.text.length > LIMIT ||
       plan.source.sha256 !== sha(plan.source.text)) throw new Error('Invalid project, repository or proposal hash');
@@ -245,6 +251,10 @@ export function confirmPlan(plan, { confirmPlan, planPhase } = {}) {
     if (!row.text || !row.quote || !plan.source.text.includes(row.quote)) fail('quote must occur in source');
     if (row.due && (!isIsoDate(row.due) || row.due.length !== 10)) fail('invalid due date');
     if (row.pr && !/^[1-9]\d{0,9}$/.test(row.pr)) fail('invalid PR number');
+    if (input.expectedSha != null) {
+      if (!row.pr || typeof input.expectedSha !== 'string' || !/^[a-f0-9]{40}$/.test(input.expectedSha)) fail('invalid expected merge SHA');
+      row.expectedSha = input.expectedSha;
+    }
     for (const file of [row.path, row.testPath].filter(Boolean)) {
       if (file.includes('\\') || file.split('/').some(x => !x || x === '.' || x === '..')) fail('invalid repository path');
     }

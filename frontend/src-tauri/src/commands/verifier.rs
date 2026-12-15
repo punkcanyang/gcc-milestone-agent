@@ -19,6 +19,8 @@ pub struct LogPayload {
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationRequest {
+    #[serde(default)]
+    pub discover: bool,
     pub proposal: Option<Value>,
     pub plan: Option<Value>,
     pub confirm_plan: Option<bool>,
@@ -43,6 +45,7 @@ pub struct VerificationRequest {
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct VerificationResult {
+    pub discovery: Option<Value>,
     pub draft: Option<Value>,
     pub success: bool,
     pub summary: String,
@@ -120,7 +123,7 @@ pub async fn run_verification(
         None
     };
     let message = json!({
-        "version": 1, "proposal": request.proposal, "plan": request.plan,
+        "version": 1, "discover": request.discover, "proposal": request.proposal, "plan": request.plan,
         "confirmPlan": request.confirm_plan, "planPhase": request.plan_phase,
         "pipeline": request.pipeline, "project": project, "replay": replay,
         "workspace": { "reportsDir": reports_dir, "profilesDir": app_dir.join("profiles") },
@@ -344,6 +347,11 @@ pub async fn delete_report(
     Ok(())
 }
 fn validate_proposal_request(request: &VerificationRequest) -> Result<(), String> {
+    if request.discover
+        && (request.plan.is_none() || request.confirm_plan.is_some() || request.semantic_mode.is_some())
+    {
+        return Err("Discovery requires a draft without confirmation or AI".into());
+    }
     if request.proposal.is_none() && request.plan.is_none() {
         if request.confirm_plan.is_some() || request.plan_phase.is_some() {
             return Err("Missing proposal plan".into());
@@ -369,7 +377,7 @@ fn validate_proposal_request(request: &VerificationRequest) -> Result<(), String
     {
         return Err("Proposal requests cannot mix execution modes".into());
     }
-    if request.plan.is_some() && request.confirm_plan != Some(true) {
+    if request.plan.is_some() && !request.discover && request.confirm_plan != Some(true) {
         return Err("Review and confirm the plan first".into());
     }
     Ok(())
@@ -465,6 +473,18 @@ mod tests {
         request.project_id = Some(4);
         assert!(validate_proposal_request(&request).is_err());
         request.project_id = None;
+        request.replay_id = Some("old".into());
+        assert!(validate_proposal_request(&request).is_err());
+    }
+    #[test]
+    fn discovery_is_separate_from_confirmation_and_replay() {
+        let mut request = VerificationRequest { discover: true, ..Default::default() };
+        assert!(validate_proposal_request(&request).is_err());
+        request.plan = Some(json!({}));
+        assert!(validate_proposal_request(&request).is_ok());
+        request.confirm_plan = Some(true);
+        assert!(validate_proposal_request(&request).is_err());
+        request.confirm_plan = None;
         request.replay_id = Some("old".into());
         assert!(validate_proposal_request(&request).is_err());
     }

@@ -4,7 +4,19 @@
 
 [详细指南](README.zh-CN.full.md) · [English](README.md) · [提案报告](docs/examples/proposal-report.md)
 
-## 先看一份报告
+## 在桌面版开始
+
+| 你手上有 | 第一步 |
+| --- | --- |
+| 想先了解工具 | 点「試用範例」，再点「查看這兩項的證據」。全程离线，无需账号，不会写入历史。 |
+| GitHub 仓库 | 粘贴仓库首页链接，点「開始檢查」，查看最近 30 天的合并和自动化流程。 |
+| 申请书 | 点「匯入申請書」。核对原文、仓库和期限后，点「自動尋找證據」。 |
+
+![新手首页](assets/readme/quick-start.png)
+
+在建议中查看具体改动，只勾选与承诺相符的项目。确认后点「開始驗收」。报告会说明哪些条件符合、缺少什么证据，以及接下来要核对什么。高级设置和多期管理仍可从侧栏打开。
+
+## 用命令行离线体验
 
 在项目根目录使用 Node.js 18 或更高版本。安装依赖后即可离线重放，无需 GitHub 凭证。
 
@@ -24,7 +36,7 @@ node src/cli.js --replay docs/examples/proposal-report.json \
 node src/cli.js --proposal proposal.md --plan-out draft.json
 ```
 
-参照[已填好的清单](docs/examples/proposal-plan.json)，核对原文、仓库和每期的金额与期限，填写代码与测试路径、新增内容和 CI 名称。确认后运行下方命令，省略 `--plan-phase M1` 可以检查所有期别。
+核对原文、仓库、金额和期限后，用 `node src/cli.js --discover draft.json` 查询 GitHub。按编号把认可的 `criteria` 填进草稿，也可参考[已填好的清单](docs/examples/proposal-plan.json)。确认后运行下方命令，省略 `--plan-phase M1` 可以检查所有期别。
 
 ```sh
 node src/cli.js --plan draft.json --confirm-plan --plan-phase M1
@@ -34,7 +46,7 @@ node src/cli.js --plan draft.json --confirm-plan --plan-phase M1
 
 ## 检查自己的项目
 
-将 `owner/name` 换成实际仓库，按项目调整起止时间。
+用 `node src/cli.js --quick owner/name` 快速检查最近 30 天的活动。通过只说明仓库有相关活动，无法确认特定功能已交付。下面的命令可指定起止时间，请将 `owner/name` 换成实际仓库。
 
 ```sh
 node src/cli.js --repo owner/name --milestone "十月交付" \

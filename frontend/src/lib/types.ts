@@ -8,6 +8,7 @@ export interface Commitment {
   amount: string;
   due: string;
   pr: string;
+  expectedSha?: string;
   path: string;
   marker: string;
   testPath: string;
@@ -25,7 +26,23 @@ export interface ProposalPlan {
   commitments: Commitment[];
 }
 
+export interface Discovery {
+  repo: string;
+  merges: number;
+  warnings: string[];
+  suggestions: {
+    id: string;
+    criteria: Pick<Commitment, "path" | "marker" | "pr" | "expectedSha" | "testPath" | "testMarker" | "workflow">;
+    matched: string[];
+    gaps: string[];
+    lines: { path: string; line: number; snippet: string; url: string }[];
+    released: string[];
+    mergedAt: string;
+  }[];
+}
+
 export interface VerificationRequest {
+  discover?: boolean;
   proposal?: { url?: string; text?: string; name?: string; pdf?: string };
   plan?: ProposalPlan;
   confirm_plan?: boolean;
@@ -48,6 +65,7 @@ export interface VerificationRequest {
 
 export interface VerificationResult {
   draft?: ProposalPlan;
+  discovery?: Discovery;
   success: boolean;
   summary: string;
   report_path?: string;

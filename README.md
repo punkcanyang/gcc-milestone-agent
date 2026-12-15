@@ -2,9 +2,19 @@
 
 Turn a grant proposal into a checklist. Trace each promise to changed lines, tests, CI and releases on GitHub. Save the evidence and replay the review offline with the CLI or desktop app.
 
-[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-de.md)
+[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Example report](docs/examples/proposal-report.md) · [Custom rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-fghi.md)
 
-## Did the team deliver both features?
+## Start with what you have
+
+| Starting point | In the [desktop app](#desktop-app) | What you learn |
+| --- | --- | --- |
+| Just exploring | **試用範例** → **查看這兩項的證據** | See why one of two promises passed. No account, network access or saved history. |
+| GitHub repository | Paste the URL and choose **開始檢查** | Check merges and successful workflows created in the last 30 days. |
+| Grant application | **匯入申請書** → **自動尋找證據** | Review proposed code, test and release evidence for each commitment. |
+
+![Desktop start screen with an offline walkthrough, proposal import and a GitHub URL field](assets/readme/quick-start.png)
+
+### Did the team deliver both features?
 
 A [sample proposal](docs/examples/proposal.md) promises PDF export and full-text search. A reviewer [defines the checks](docs/examples/proposal-plan.json). The simulated repository has a merged PR and green CI.
 
@@ -27,6 +37,16 @@ node src/cli.js --replay docs/examples/proposal-report.json \
 
 Open `review.html` to inspect the citations and gaps. The sample uses synthetic GitHub data, so its links illustrate the format. Replay needs no credentials. Give each replay fresh paths or omit output flags for automatic Markdown and JSON names.
 
+## Check recent activity
+
+Replace `owner/name` with a real repository. A GitHub repository URL also works.
+
+```sh
+node src/cli.js --quick https://github.com/owner/name
+```
+
+This runs the built-in GCC profile over a rolling 30-day window and writes three reports under `reports/`. A merge and a successful workflow can come from **different commits**. Workflow creation time determines inclusion. For verification against actual promises, use the proposal flow below.
+
 ## Review a proposal
 
 **1. Import.** In the desktop app, choose **提案驗收**. For the CLI, start with a text file, Markdown, a PDF with selectable text, a GitHub Issue or Discussion URL, or `-` for stdin. Discussions require a GitHub token.
@@ -35,7 +55,20 @@ Open `review.html` to inspect the citations and gaps. The sample uses synthetic 
 node src/cli.js --proposal docs/examples/proposal.md --plan-out draft.json
 ```
 
-**2. Check the draft.** Verify the implementation repository, source excerpts, missing promises, phases, amounts and dates. Keep `source` intact. Fill in the criteria for each commitment using the [worked example](docs/examples/proposal-plan.json).
+**2. Find evidence.** Verify the repository, source excerpts, phases, amounts and deadlines. Replace the fictional `qa/demo` with a real repository before contacting GitHub. Keep `source` intact.
+
+In the desktop app, choose **自動尋找證據**. Compare each proposed line with the promise. Select **採用** only for relevant matches. Optionally require a verified release. Edits to the draft or scope clear the selections. Expand **進階設定** to enter your own criteria.
+
+```sh
+node src/cli.js --discover draft.json --plan-phase M1 --since 2026-10-01
+```
+
+The CLI prints candidates as JSON. Copy accepted `criteria` into the matching commitment by ID. Keep `expectedSha` with its PR number. Set `releaseTag` separately if the proposal requires a specific release. See the [worked example](docs/examples/proposal-plan.json). Discovery leaves the draft, reports and history untouched. It sends no data to AI. Exit code 2 signals collection warnings.
+
+<details>
+<summary>How discovery works and when to enter criteria manually</summary>
+
+Discovery checks added identifiers and test names for matching terms, including a small Chinese and English vocabulary. It suggests at most one merge per promise. For suggested checks, only the latest created completed push run for each workflow name on that SHA can qualify. Conflicting results at the same time require review. Discovery compares up to three eligible release tags per candidate, with at most 12 additional comparisons per search. Existing implementation, test and workflow conditions are kept. A missing suggestion can mean the team used different terminology. Ask for a PR or specify the files manually.
 
 | Fields | What to enter |
 | --- | --- |
@@ -44,6 +77,8 @@ node src/cli.js --proposal docs/examples/proposal.md --plan-out draft.json
 | `pr`, `releaseTag` | Optionally restrict to a PR number or require a published stable release containing the merge. |
 | `phase`, `due`, `amount` | Phase ID, inclusive UTC deadline in `YYYY-MM-DD` and the original amount. Amounts are for review only. |
 
+</details>
+
 **3. Confirm and collect.** Use a reviewed plan pointing to a real repository. The sample repository `qa/demo` is fictional. Omit `--plan-phase` to check all commitments.
 
 ```sh
@@ -51,7 +86,7 @@ node src/cli.js --plan draft.json --confirm-plan --plan-phase M1 \
   --since 2026-10-01 --reports-dir reports
 ```
 
-The command writes Markdown, JSON and HTML. Review the lines and test assertions yourself. A match establishes the presence of the requested evidence. The tool never runs submitted code or proves that CI exercised a particular test. A rebase with several commits may leave earlier changes outside the final commit diff.
+The command checks GitHub again. A changed or missing selected SHA requires a new review. The desktop view, Markdown, JSON (`plainReview`) and HTML present the same plain-language summary in Traditional Chinese. Expand each item in the app to inspect evidence and gaps. Review the lines and test assertions yourself. A match establishes the presence of the requested evidence. The tool never runs submitted code or proves that CI exercised a particular test. A rebase with several commits may leave earlier changes outside the final commit diff.
 
 <details>
 <summary>Limits, privacy and optional AI</summary>
@@ -211,7 +246,7 @@ npm test --prefix frontend
 cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
 ```
 
-The CLI package excludes the desktop app. See [proposal tests and review](docs/reviews/2026-12-15-de.md) and [earlier verification fixes](docs/reviews/2026-12-15-verification.md).
+The CLI package excludes the desktop app. See [guided review tests](docs/reviews/2026-12-15-fghi.md), [proposal tests and review](docs/reviews/2026-12-15-de.md) and [earlier verification fixes](docs/reviews/2026-12-15-verification.md).
 
 ## Sponsor and license
 

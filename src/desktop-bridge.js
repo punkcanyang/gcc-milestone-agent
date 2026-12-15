@@ -2,6 +2,7 @@
 /** __ai_context__：桌面 stdin JSON 協定；stdout 僅輸出事件 JSON，憑證不進協定或報告。 */
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { discoverPlan } from './discovery.js';
 import { replayReport } from './milestone-check.js';
 import { desktopConfiguration } from './desktop-contract.js';
 import { draftProposal, proposalInput } from './proposal.js';
@@ -20,6 +21,10 @@ try {
     emit({ event: 'result', result: { success: true, summary: result.summary, report_path: result.reportPath, json_path: result.jsonReportPath, html_path: result.htmlReportPath, phase_id: result.payload.phase?.id || null, status: result.payload.status, exit_code: result.exitCode } });
     if (result.exitCode) process.exitCode = result.exitCode;
   };
+  if (request.discover != null && typeof request.discover !== 'boolean') throw new Error('Invalid discovery mode');
+  if (request.discover && (!request.plan || request.confirmPlan != null || request.proposal != null || overrides.semanticMode)) {
+    throw new Error('Discovery requires a draft without confirmation or AI');
+  }
   if (request.proposal != null || request.plan != null) {
     if (request.replay != null || request.pipeline || request.project ||
         Object.keys(overrides).some(k => !['since', 'until', 'semanticMode'].includes(k))) {
@@ -33,6 +38,9 @@ try {
       const source = await proposalInput({ url, text, name, pdf: pdf == null ? undefined : Buffer.from(pdf, 'base64') });
       const draft = await draftProposal(source, overrides);
       emit({ event: 'result', result: { success: true, draft, summary: 'Draft ready for review' } });
+    } else if (request.discover) {
+      const discovery = await discoverPlan(request.plan, { ...overrides, planPhase: request.planPhase });
+      emit({ event: 'result', result: { success: true, discovery, summary: 'Evidence ready for review' } });
     } else {
       resultEvent(await executePlan(request.plan, { ...overrides, reportsDir: config.reportsDir,
         confirmPlan: request.confirmPlan, planPhase: request.planPhase }, { automaticOutputs: true }));

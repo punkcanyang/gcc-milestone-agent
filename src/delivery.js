@@ -10,9 +10,26 @@ import { isIsoTimestamp } from './providers/types.js';
 const quote = value => Array.from(value).slice(0, 240).join('');
 const link = (url, snippet) => ({ url, snippet, source: 'github-api', matchedKeywords: [] });
 const diffs = evidence => evidence.items.filter(i => i.type === 'delivery_diff' && i.source === 'github-api');
-const applies = (c, change) => !c.pr || String(change.metadata.number) === c.pr;
+const applies = (c, change) => (!c.pr || String(change.metadata.number) === c.pr) &&
+  (!c.expectedSha || c.expectedSha === change.metadata.sha);
 
-function findLine(file, marker) {
+// 採用自動建議時，僅接受同一 SHA、同名流程中最新建立且已完成的一批執行。
+// 同一時間若有矛盾結果，交由評審確認。舊手動規則沿用原本的存在性判斷。
+export function latestPushRuns(items, sha, inTime) {
+  const groups = new Map();
+  for (const item of items) {
+    const m = item.metadata;
+    if (item.source !== 'github-actions' || item.type !== 'ci_run' || m.headSha !== sha ||
+        m.event !== 'push' || !m.completed || !inTime(m.createdAt) || !m.workflow) continue;
+    const prior = groups.get(m.workflow);
+    const created = Date.parse(m.createdAt);
+    if (!prior || created > prior.created) groups.set(m.workflow, { created, items: [item] });
+    else if (created === prior.created) prior.items.push(item);
+  }
+  return [...groups.values()].flatMap(group => group.items.every(i => i.metadata.status === 'success') ? group.items : []);
+}
+
+export function findLine(file, marker) {
   if (!file || !marker || marker.length < 3) return null;
   // 明確的識別字須完整匹配，避免 exportPdf 命中 exportPdfMock。
   const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -48,12 +65,14 @@ function assess(plan, c, change, items, until) {
       i.metadata.headSha === sha && i.metadata.event === 'push' && i.metadata.completed &&
       i.metadata.workflow === c.workflow && i.metadata.status === 'success' && inTime(i.metadata.createdAt));
     // GitHub 的 completed run 以最後更新時間作為保守上界，不能用建立時間代表完成。
-    const ci = runs.find(({ metadata: m }) => inTime(m.updatedAt) &&
+    const eligible = c.expectedSha ? latestPushRuns(items, sha, inTime).filter(i => i.metadata.workflow === c.workflow) : runs;
+    const ci = eligible.find(({ metadata: m }) => inTime(m.updatedAt) &&
       Date.parse(m.updatedAt) >= Date.parse(m.createdAt) &&
-      (m.startedAt == null || inTime(m.startedAt) && Date.parse(m.startedAt) <= Date.parse(m.updatedAt)));
+      (m.startedAt == null || inTime(m.startedAt) && (!c.expectedSha || Date.parse(m.createdAt) <= Date.parse(m.startedAt)) &&
+        Date.parse(m.startedAt) <= Date.parse(m.updatedAt)));
     if (!ci && runs.length) {
       unknown = true;
-      gaps.push('無法證實 CI 在期限內完成');
+      gaps.push(eligible.length ? '無法證實 CI 在期限內完成' : '最新的同名自動化流程未成功或結果不一致，請重新核對。');
     }
     if (ci && c.workflow) {
       refs.push(ci);

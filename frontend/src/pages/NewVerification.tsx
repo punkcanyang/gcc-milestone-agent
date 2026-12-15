@@ -121,7 +121,7 @@ export default function NewVerification() {
       // Navigate to dashboard or history after a short delay
       setTimeout(() => {
         if (projId) {
-          navigate("/");
+          navigate("/dashboard");
         } else {
           navigate("/history");
         }

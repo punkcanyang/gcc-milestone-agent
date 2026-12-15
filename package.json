@@ -11,6 +11,7 @@
     "src",
     "profiles",
     "templates",
+    "assets/readme/quick-start.png",
     "docs/examples/gcc-report.json",
     "docs/examples/gcc-report.md",
     "docs/examples/proposal.md",
