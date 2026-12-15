@@ -28,7 +28,8 @@ const engine = path.join(app, 'Contents/Resources/engine');
 const manifest = JSON.parse(await fs.readFile(path.join(stage, engine, 'manifest.json'), 'utf8'));
 assert.equal(manifest.arch, process.arch);
 assert.equal(manifest.platform, process.platform);
-run('/usr/bin/lipo', ['-verify_arch', 'arm64', path.join(copy, 'Contents/MacOS/gcc-milestone-agent-ui')]);
+// Xcode 26 會把 -verify_arch 後面的所有參數解析為架構名稱。
+run('/usr/bin/lipo', [path.join(copy, 'Contents/MacOS/gcc-milestone-agent-ui'), '-verify_arch', 'arm64']);
 const signing = spawnSync('/usr/bin/codesign', ['-dv', copy], { encoding: 'utf8' });
 if (signing.stderr.includes('Signature=adhoc') || signing.stderr.includes('not signed at all')) {
   run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', copy]);
