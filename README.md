@@ -1,166 +1,103 @@
-<p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="gcc-milestone-agent: verify grant milestones from public evidence and ship scored reports">
-</p>
+# GCC Milestone Agent
 
-# gcc-milestone-agent
+Check a grant milestone against repository activity and other public evidence. The CLI and desktop app link each decision to its evidence, then save a report you can replay offline.
 
-**CLI agent for GCC milestone verification.** Collect multi-source public evidence, evaluate rules, score progress, and write markdown / JSON / HTML reports reviewers can audit.
+[中文速览](README.zh-CN.quick.md) · [中文指南](README.zh-CN.full.md) · [Sample report](docs/examples/gcc-report.md) · [Rules](#write-your-own-rules) · [Desktop](#desktop-app) · [Change log](docs/reviews/2026-12-15-verification.md)
 
-中文说明：[简明版](./README.zh-CN.quick.md) · [详细版](./README.zh-CN.full.md)
+## What passed?
 
-## Sponsor
+In the [sample run](docs/examples/gcc-report.json), a merged pull request and a successful CI run satisfied both required checks. Eight other prompts still need a reviewer.
 
-Sponsored by [GCC](https://www.gccofficial.org/) (Global Chinese Community of Universal Digital Commons) — a Chinese-speaking public goods funding community for digital commons, open-source, privacy, security, and decentralized governance.
+```text
+Result             met
+Required checks    2/2
+All rules          2/10
+Reference score    21/100
+Human review       not_reviewed
+```
 
-- Website: [gccofficial.org](https://www.gccofficial.org/)
-- X/Twitter: [@GCCofCommons](https://x.com/GCCofCommons)
+**The required checks determine the result.** A high activity score cannot compensate for missing evidence. The tool leaves approval and funding decisions to reviewers.
 
-## What you get
+## Try it offline
 
-<p align="center">
-  <img src="./assets/readme/workflow.svg" width="100%" alt="Pipeline: providers collect evidence, rule engine matches and explains, scorer weighs activity and rules, output ships md json html reports">
-</p>
+From a checkout with Node.js 18 or newer, install the dependencies. CI uses Node 22.
 
-| Result | Meaning |
-|--------|---------|
-| **Evidence** | Commits, PRs, issues, CI, npm, contracts, articles, Discord, Twitter, and more — concurrent providers, one failure does not block the rest |
-| **Rules** | Milestone text or YAML profiles (`gcc-allocation` / custom `--rules-file`) with source filters and evidence snippets |
-| **Score** | Reference score: activity 60% + rule pass rate 40% + provider bonus (up to +20). Completion requires all required structured rules to pass; score thresholds do not determine status. |
-| **Reports** | Markdown, JSON, interactive HTML (filters + reviewer dashboard + phase timeline) |
+```sh
+npm ci
+node src/cli.js --replay docs/examples/gcc-report.json \
+  --out review.md --json-out review.json --html-out review.html
+```
 
-## Verification behavior (stage A)
+Open `review.html` to inspect the rules or `review.md` to read the summary. The example uses simulated evidence for `qa/repo`. Replay runs locally without credentials. Use fresh output paths when repeating it, or omit the output flags to generate unique Markdown and JSON files.
 
-### Audit and replay (B.1 and C)
+## Verify a repository
 
-The built-in `gcc-allocation` profile checks two technical conditions automatically. GCC-A3 requires at least one merged PR and GCC-A6 requires a successful completed workflow. The other eight prompts stay visible for human review. This project default does not confer approval or authorize allocation. A passing run can show 2/2 required checks and 2/10 across all rules. Customize the conditions for each grant.
+Replace `owner/name` and the dates with the repository and review period you need.
 
-With this profile the default sources are `github-api,github-actions`. Explicit providers take precedence. A missing required source makes the decision inconclusive. GitHub endpoints collect up to ten pages each. Further pages, incomplete pagination or unavailable event dates for bounded queries are recorded in the provider metadata. Truncated data cannot establish completion.
-
-```bash
+```sh
 node src/cli.js --repo owner/name --milestone "October delivery" \
-  --profile gcc-allocation --since 2026-10-01 --until 2026-10-31T23:59:59.999Z \
+  --profile gcc-allocation \
+  --since 2026-10-01 --until 2026-10-31T23:59:59.999Z \
   --out october.md --json-out october.json --html-out october.html
-
-node src/cli.js --replay october.json --out replay.md --json-out replay.json
-node src/cli.js --replay october.json --rules-file templates/rules.verified.example.yaml \
-  --json-out comparison.json
 ```
 
-- Event bounds are inclusive. Dates without a time mean midnight UTC. Give timestamps an explicit offset or Z. PR acceptance uses merge time, releases use publication time and CI uses creation time of completed runs. Current observations such as stars and link reachability cannot reconstruct past values.
-- Schema v3 JSON includes normalized evidence text, links, facts, embedded images, collection timings, IDs, versions and SHA-256 hashes. Protect it like the underlying repository, especially when using private sources. A single run without a JSON destination archives to `.gcc-milestone/runs/<runId>.json`. Use unique live output paths to preserve earlier exports. Batch rejects conflicting paths before collection.
-- Offline replay validates the archived hashes and recomputes the decision without reading local YAML defaults, collecting evidence, calling models or updating snapshots. Same-rule replay preserves the original model annotations. Replacing rules for an LLM run requires structured conditions. Changed rules cannot fetch missing evidence. Hashes detect accidental changes and do not authenticate the author.
-- Replay accepts only new output paths. By default it creates a new Markdown and JSON pair. In the desktop report viewer select **離線重播並另存** for a new Markdown, JSON and HTML set. Replay copies have no live phase and never satisfy a dependency. Use CLI for alternate rules.
-- Strict dependencies require a complete, passing report with verified mandatory rules and a supported schema/decision pair (v2/v1 or v3/v2). V3 hashes are checked. Older reports remain readable but lack the bundle needed for replay. A legacy result never replaces a failed latest check.
+The [GCC profile](profiles/gcc-allocation.yaml) selects `github-api` and `github-actions`. It requires at least one merged PR (GCC-A3) and one successful completed workflow run (GCC-A6). Explicit `--providers` replace that list. Without a profile, the default is `github-api`. A text-only milestone needs human review.
 
-### General decision rules
+Both bounds are inclusive. A date means midnight UTC at the **start** of that day. Give timestamps a time zone and at most three fractional digits. CLI, YAML, batch and desktop settings reject impossible dates. PRs use merge time, releases use publication time and completed workflows use creation time. Stars, membership and URL availability reflect the time of collection.
 
-- Keyword-only rules and LLM suggestions produce `inconclusive` until human review; they cannot automatically prove delivery. Existing keyword profiles remain readable but no longer auto-pass.
-- Structured conditions support `release.exists` (stable, published), `pull.merged`, `ci.success` (at least one successful run), `url.reachable`, and `metric.gte`. See [verified rules example](./templates/rules.verified.example.yaml). Rules default to `required: true`; optional rules use `required: false`.
-- All selected providers must complete. Failed, partial or missing required sources produce `collection.status: incomplete`; incomplete collection does not replace the previous metric snapshot.
-- Exit code `0`: evaluation completed (including `not_met`); `1`: invalid configuration or execution error; `2`: inconclusive. Batch preserves its dashboard, with code `1` taking precedence over `2`.
-- JSON includes `schemaVersion: 3`, `decisionVersion`, `collection`, and `reviewStatus: not_reviewed`. Prior reports are not rewritten. Completion is separate from human approval.
-- README links and browser requests are restricted to public HTTP(S) addresses. Redirects and DNS results are checked, and connections pin the validated address. Browser evidence requests allow only GET/HEAD; authenticated or POST-dependent sites may be unavailable, reported as incomplete rather than bypassing the policy.
+### Read the result in CI
 
-## Quick start
+| JSON `status` | Exit | Meaning |
+| --- | --- | --- |
+| `met` | 0 | All required checks passed. |
+| `partially_met` | 0 | Some required checks passed. |
+| `not_met` | 0 | No required check passed. |
+| `inconclusive` | 2 | A required check is unresolved, no required checks exist, or collection is incomplete. |
+| Execution error | 1 | Configuration, dependency or output failed. |
 
-```bash
-npm install
+For a CI gate, require **both** a successful command and a passing JSON status. Use a fresh destination for each run.
 
-# Basic: markdown report from GitHub evidence
-node src/cli.js \
-  --repo gcc-foundation/gcc-openclaw-grants \
-  --milestone "submission template, issue discussion, open source workflow" \
-  --since 2026-03-01 \
-  --out ./demo-report.md
+```sh
+node src/cli.js --repo owner/name --milestone "Release" \
+  --profile gcc-allocation --json-out check.json &&
+  node -e "if (require('./check.json').status !== 'met') process.exit(1)"
 ```
 
-Optional binary name after install / link: `milestone-agent`.
+GitHub collection reads up to ten pages per endpoint. Repeated records, inconsistent totals, missing pages or unresolved event times can make evidence incomplete. Inspect `collection.providers`, `providerErrors` and `providerMeta` before retrying. Incomplete collections leave the previous trend snapshot intact.
 
-### GCC profile (markdown + JSON)
+The reference score combines activity (60%), rule pass rate (40%) and provider bonuses (up to 20 points), capped at 100. Optional prompts count toward the displayed rule pass rate.
 
-```bash
-node src/cli.js \
-  --repo gcc-foundation/gcc-openclaw-grants \
-  --milestone "GCC allocation verification" \
-  --profile gcc-allocation \
-  --since 2026-03-01 \
-  --out ./demo-gcc-report.md \
-  --json-out ./demo-gcc-report.json
+## Write your own rules
+
+Save a file such as `release.yaml`. Rules are required by default. Set `required: false` for review prompts.
+
+```yaml
+rules:
+  - id: RELEASE
+    text: A stable release was published
+    condition: { type: release.exists }
+  - id: DOCS
+    text: Can a new contributor follow the setup guide?
+    keywords: [installation, setup]
+    required: false
 ```
 
-### Multi-source + HTML
-
-```bash
-node src/cli.js \
-  --repo gcc-foundation/gcc-openclaw-grants \
-  --milestone "GCC allocation verification" \
-  --profile gcc-allocation \
-  --providers github-api,github-actions,github-community,npm-registry,url-checker \
-  --since 2026-03-01 \
-  --out ./demo-full-report.md \
-  --json-out ./demo-full-report.json \
-  --html-out ./demo-full-report.html
+```sh
+node src/cli.js --replay docs/examples/gcc-report.json \
+  --rules-file release.yaml --json-out comparison.json
 ```
 
-### Web3 / community signals
+`--rules-file` overrides `--profile`. The [full example](templates/rules.verified.example.yaml) combines release, PR and CI checks. Other conditions include `url.reachable` and `metric.gte` for supported provider metrics. For live verification, select the providers your custom rules need.
 
-```bash
-node src/cli.js \
-  --repo SomeOrg/SomeWeb3Repo \
-  --milestone "Deploy smart contract, write documentation, reach 1000 members" \
-  --contract-address "0x1234567890abcdef" \
-  --article-urls "https://mirror.xyz/my-post" \
-  --discord-invite "discord-developers" \
-  --twitter-handle "vitalikbuterin" \
-  --providers github-api,etherscan-api,article-crawler,discord-api,twitter-browser \
-  --out ./demo-web3-report.md
-```
+### What replay preserves
 
-### Optional LLM semantic mode
+- Schema v3 JSON contains evidence text, links, timestamps, provider facts, attachments, rule definitions and hashes. A single live run defaults to `report.md` and an archive under `.gcc-milestone/runs/`. Add `--html-out` for HTML. Protect reports as carefully as their source data.
+- Replay verifies SHA-256 hashes, then evaluates the recorded evidence. It makes no provider or model requests and ignores local configuration. Changing rules cannot recover missing evidence. Hashes detect changes but cannot authenticate the author.
+- The output records `replayOf`. Replay leaves snapshots, official phase decisions and dashboard statistics unchanged. Older reports remain readable. Offline replay requires a v3 bundle.
 
-```bash
-OPENAI_API_KEY=your_openai_key node src/cli.js \
-  --repo gcc-foundation/gcc-openclaw-grants \
-  --milestone "GCC allocation verification" \
-  --profile gcc-allocation \
-  --semantic-mode llm \
-  --llm-model gpt-5-mini \
-  --since 2026-03-01 \
-  --out ./demo-llm-report.md
-```
+## Phases and batches
 
-LLM mode is assistive — keep human review for final decisions. Each text rule records its evaluation status and model. Missing credentials, API failures and the 30-rule limit produce `llm_incomplete`; they never silently switch methods. Runs containing only structured rules report `structured` and make no LLM requests.
-
-## Shared desktop and CLI execution
-
-`node src/cli.js --pipeline --dependency-policy require-met` runs configured phases in dependency order. The default policy is `warn`; `require-met` stops before collecting a phase whose latest prerequisite report is not `met`. Completed reports remain available. Pipeline output paths are generated per phase; use `--reports-dir`, not a shared `--out`/`--json-out`/`--html-out`.
-
-The desktop uses the same resolver. Managed project YAML supplies execution settings; database phase IDs, titles, dependencies and explicit profile choices define the managed graph. Explicit form fields override phase settings, which override top-level settings. Blank fields inherit settings. Report routing is controlled by desktop Settings, and relative paths are based on the app data directory. GitHub tokens are stored in the OS credential store and supplied only to the child process environment.
-
-Desktop development/build prerequisites: official Node >=22, Rust stable, root and frontend npm dependencies, and `npx playwright install chromium --only-shell`. Run `npm run tauri --prefix frontend -- build --bundles app` on macOS. The build includes Node, JavaScript dependencies, profiles and Chromium; it does not search the installed user's PATH for Node. Source and target architecture must match. The build preserves previous generated engine directories as `resources/engine.previous-*`; remove those with `trash` when no longer needed. Report/profile deletion still requires the existing `trash` command.
-
-Reports embed bounded PNG/JPEG attachments in Markdown, JSON and HTML. Move the report file without its original screenshot directory; PDF export uses the bundled browser. See [Stage B implementation and verification](docs/reviews/2026-10-25-stage-b-implementation.md) for the desktop contract, tests and platform limits.
-
-## Providers
-
-| Provider | What it collects |
-|----------|------------------|
-| `github-api` | Commits, PRs, issues, releases |
-| `github-actions` | CI/CD workflow runs, success rate |
-| `github-community` | Stars, forks, contributors |
-| `github-discussions` | Discussion threads and top participants |
-| `npm-registry` | Package publish status |
-| `url-checker` | README external URL reachability |
-| `etherscan-api` | Contract creation date and open-source status |
-| `article-crawler` | Full-text extraction (Mirror, Notion, …) via Playwright |
-| `discord-api` | Approximate members & online count (no bot token) |
-| `twitter-browser` | Profile metrics via Playwright + optional Vision AI |
-
-The default source is `github-api` except for the built-in GCC profile. Pass a comma-separated `--providers` list to expand.
-
-## Phase-based milestones
-
-Define phases in `.gcc-milestone.yaml` (or pass `--config <path>`):
+Use `.gcc-milestone.yaml` or pass `--config <path>`. Explicit CLI flags take precedence over phase settings, then project settings. YAML uses camelCase keys such as `rulesFile`, `reportsDir` and `dependencyPolicy`.
 
 ```yaml
 repo: owner/name
@@ -168,93 +105,82 @@ profile: gcc-allocation
 reportsDir: reports
 milestones:
   - id: M1
-    title: Foundation
-    milestone: "Set up repo and publish submission template"
+    milestone: Merge the implementation and pass CI
   - id: M2
-    title: Community proof
-    milestone: "Reach active community discussions"
-    dependsOn: M1
+    milestone: Publish a stable release
+    rulesFile: release.yaml
+    dependsOn: [M1]
 ```
 
-```bash
-node src/cli.js --phase M2
+```sh
+node src/cli.js --phase M1
+node src/cli.js --pipeline --dependency-policy require-met
 ```
 
-- Phase mode is **opt-in**. Without `--phase`, use single-run `--milestone` as usual.
-- Dependency lookup reads prior phase JSON under `reportsDir`. Missing or `not_met` dependencies **warn** but do not block.
-- Phase runs compile a **Phase Progress Timeline** in markdown and HTML.
-- Default outputs become timestamped files under `reportsDir` (explicit `--out` / `--json-out` / `--html-out` still win). A phase-aware JSON copy is always written for the next dependency check.
-
-## CLI options
-
-| Option | Description |
-|--------|-------------|
-| `--repo <owner/name>` | Required target repository for live runs |
-| `--milestone <text>` | Required milestone text (single-run mode) |
-| `--config <path>` | YAML config (default `.gcc-milestone.yaml`) |
-| `--phase <id>` | Phase id from config |
-| `--since <ISO date>` | Inclusive event window start |
-| `--until <ISO date>` | Inclusive event window end |
-| `--replay <report.json>` | Re-evaluate a v3 run offline with optional new rules and fresh output paths |
-| `--out <path>` | Markdown report (default `./report.md`) |
-| `--json-out <path>` | JSON report |
-| `--html-out <path>` | HTML report |
-| `--reports-dir <path>` | Phase reports / dependency dir (default `reports`) |
-| `--rules-file <path>` | External YAML rules (overrides `--profile`) |
-| `--profile <name>` | Built-in profile (`gcc-allocation`) |
-| `--providers <list>` | Comma-separated providers |
-| `--contract-address <address>` | Smart contract for `etherscan-api` |
-| `--etherscan-url <url>` | Etherscan-compatible API URL |
-| `--article-urls <urls>` | Comma-separated article URLs |
-| `--discord-invite <code_or_url>` | Discord invite for community metrics |
-| `--twitter-handle <handle>` | Twitter handle for `twitter-browser` |
-| `--telegram-group <username_or_url>` | Telegram group for community metrics |
-| `--batch <path>` | Batch config file path |
-| `--semantic-mode <mode>` | `heuristic` (default) or `llm` |
-| `--llm-model <name>` | OpenAI model when semantic mode is `llm` |
-
-CLI flags override config. Config keys use camelCase (`rulesFile`, `jsonOut`, `htmlOut`, `reportsDir`).
-
-### Rules YAML shape
+- `--phase` runs one phase. `--pipeline` runs the full dependency graph in order. Use `--reports-dir` for pipeline output. Each phase gets separate Markdown, JSON and HTML files.
+- `warn` is the default dependency policy. `require-met` blocks a dependent phase unless the latest official prerequisite has complete evidence and passing structured checks. Supported schema/decision pairs are v2/v1 and v3/v2. The latter also requires valid hashes.
+- The engine writes the official phase JSON last. Keep its generated filename in the reports directory. Custom exports and replay copies cannot replace that record. If requirements change, rerun affected prerequisites.
+- For several repositories, run `node src/cli.js --batch batch.yaml`. The dashboard appears at `reports/index.html` by default. Use distinct file destinations. The CLI checks collisions with parent directories, snapshots and the dashboard before collection. Batch errors take precedence over inconclusive results.
 
 ```yaml
-rules:
-  - id: R1
-    text: Description of the rule
-    keywords: [keyword1, keyword2]
-    source: github-api   # optional; must match PROVIDER_SOURCES exactly
+# batch.yaml
+profile: gcc-allocation
+projects:
+  - repo: owner/first
+    milestone: First delivery
+  - repo: owner/second
+    milestone: Second delivery
 ```
 
-## Environment
+## Providers and credentials
 
-```bash
-export GITHUB_TOKEN=your_github_pat   # or GH_TOKEN — higher GitHub rate limits
-export ETHERSCAN_API_KEY=your_key     # contract verification
-export OPENAI_API_KEY=your_key        # --semantic-mode llm + Twitter Vision AI
+Pass a comma-separated list with `--providers`. Run `node src/cli.js --help` for all options.
+
+| Provider | Evidence or input |
+| --- | --- |
+| `github-api` | Commits, pull requests, issues and releases |
+| `github-actions` | Completed workflows and success rates |
+| `github-community` | Stars, forks and contributors |
+| `github-discussions` | Discussions, replies and participants. Requires a GitHub token. |
+| `npm-registry` | Published package metadata |
+| `url-checker` | External links in the README |
+| `etherscan-api` | Contract metadata via `--contract-address` and optional `--etherscan-url` |
+| `article-crawler` | Article excerpts and screenshots via `--article-urls` |
+| `discord-api` | Approximate membership via `--discord-invite` |
+| `telegram-group` | Group membership via `--telegram-group` |
+| `twitter-browser` | Profile metrics and screenshots via `--twitter-handle` |
+
+Set credentials through the environment. Use `GITHUB_TOKEN` or `GH_TOKEN` for authenticated GitHub requests and `ETHERSCAN_API_KEY` for contract checks. Browser providers require `npx playwright install chromium`. Public HTTP(S) and GET/HEAD restrictions can prevent collection from authenticated or interactive sites.
+
+`OPENAI_API_KEY` enables optional Twitter image analysis and `--semantic-mode llm` for text rules. These features may send evidence to an external model and incur charges. Use `--llm-model` to select a model. Missing credentials, model errors and the 30-rule limit produce `llm_incomplete`. Text suggestions require human review. Structured-only rule sets make no semantic model calls.
+
+## Desktop app
+
+The React and Tauri app shares the CLI engine. Project YAML defines collection settings. The project database manages phase IDs, titles, dependencies and profile selections. Settings controls report storage. GitHub credentials use the OS credential store.
+
+Open a v3 report and select **離線重播並另存**. History labels the copy. The dashboard matches exact phase IDs and counts only live reports. Use the CLI to test alternate rules.
+
+Build on macOS with official Node.js 22 or newer, Rust stable and the matching target architecture. The bundle includes Node, providers and Chromium for PDF export. The app uses the `trash` command for report and profile deletion.
+
+```sh
+npm ci --prefix frontend
+npx playwright install chromium --only-shell
+npm run tauri --prefix frontend -- build --bundles app
 ```
 
-Browser providers (article crawler, Twitter) need Chromium once:
+## Development
 
-```bash
-npx playwright install chromium
-```
-
-## Quality checks
-
-```bash
+```sh
 npm test
 npm run pack:check
-npm run demo
-npm run demo:gcc
-npm run demo:html
+npm test --prefix frontend
+cargo test --locked --manifest-path frontend/src-tauri/Cargo.toml
 ```
 
-## Status
+The CLI package excludes the desktop app. See the [regression and review record](docs/reviews/2026-12-15-verification.md) for the scope of the local verification.
 
-**v0.4.0** — multi-provider evidence, YAML / profile rules, scoring with explainability, markdown + JSON + HTML reports, phase milestones with dependency warnings and timeline, optional LLM semantic assist.
+## Sponsor and license
 
-Frontend under `frontend/` is a separate Vite + React + Tauri app (not part of the CLI package).
+Sponsored by [GCC](https://www.gccofficial.org/) (Global Chinese Community of Universal Digital Commons), a Chinese-speaking public goods funding community supporting open source, privacy, security and decentralized governance. Follow [@GCCofCommons](https://x.com/GCCofCommons).
 
-## License
-
-MIT. See [LICENSE](./LICENSE).
+[MIT License](LICENSE)

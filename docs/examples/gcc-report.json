@@ -1,0 +1,690 @@
+{
+  "schemaVersion": 3,
+  "decisionVersion": "required-structured-v2",
+  "collection": {
+    "status": "complete",
+    "providers": {
+      "github-api": "complete",
+      "github-actions": "complete"
+    },
+    "missingSources": []
+  },
+  "reviewStatus": "not_reviewed",
+  "generatedAt": "2026-12-15T00:50:35.806Z",
+  "repo": "qa/repo",
+  "milestone": "Deliver QA",
+  "phase": null,
+  "dependencyWarnings": [],
+  "timeline": [],
+  "profile": "gcc-allocation",
+  "providers": [
+    "github-api",
+    "github-actions"
+  ],
+  "since": "2026-10-01T00:00:00.000Z",
+  "status": "met",
+  "score": 21,
+  "activityScore": 9,
+  "baseScore": 13,
+  "providerBonus": 8,
+  "providerBonusBreakdown": {
+    "ci": 8,
+    "community": 0,
+    "npm": 0,
+    "url": 0
+  },
+  "semanticMode": "heuristic",
+  "semanticWarnings": [],
+  "rulePassRate": 20,
+  "requiredStats": {
+    "passed": 2,
+    "total": 2
+  },
+  "ruleStats": {
+    "passed": 2,
+    "total": 10
+  },
+  "evidenceCounts": {
+    "commits": 0,
+    "pulls": 1,
+    "issues": 0,
+    "releases": 1
+  },
+  "evidenceLinks": {
+    "commits": [],
+    "pulls": [
+      "https://github.com/qa/repo/pull/1"
+    ],
+    "issues": [],
+    "releases": [
+      "https://github.com/qa/repo/releases/v1"
+    ]
+  },
+  "rules": [
+    {
+      "id": "GCC-A1",
+      "text": "Milestone scope is clearly documented",
+      "source": null,
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "milestone",
+        "scope",
+        "deliverable",
+        "docs"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. No sufficient evidence matched this rule.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A2",
+      "text": "Submission issue or discussion thread exists",
+      "source": null,
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "submission",
+        "issue",
+        "discussion"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. No sufficient evidence matched this rule.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A3",
+      "text": "At least one pull request was merged",
+      "source": "github-api",
+      "required": true,
+      "condition": {
+        "type": "pull.merged"
+      },
+      "keywords": [],
+      "result": {
+        "evidenceIds": [
+          "acc1d6803e5eec0b46de61f3c34442bd784dd53dea47e1d2e902043f0d167d3d"
+        ],
+        "consideredEvidenceIds": [
+          "acc1d6803e5eec0b46de61f3c34442bd784dd53dea47e1d2e902043f0d167d3d"
+        ],
+        "verification": "structured",
+        "keywordMatched": false,
+        "hitCount": 1,
+        "sampleLinks": [
+          {
+            "url": "https://github.com/qa/repo/pull/1",
+            "matchedKeywords": []
+          }
+        ],
+        "explainability": [
+          {
+            "url": "https://github.com/qa/repo/pull/1",
+            "source": "github-api",
+            "matchedKeywords": [],
+            "snippet": "Ship QA QA PR body"
+          }
+        ],
+        "semantic": {
+          "verdict": "met",
+          "method": "structured",
+          "confidence": 100,
+          "rationale": "Verified structured evidence satisfies the condition.",
+          "citedUrls": [
+            "https://github.com/qa/repo/pull/1"
+          ],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 1
+        },
+        "passed": true,
+        "matched": true
+      }
+    },
+    {
+      "id": "GCC-A4",
+      "text": "Workflow and process transparency are described",
+      "source": null,
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "workflow",
+        "process",
+        "transparency",
+        "public"
+      ],
+      "result": {
+        "evidenceIds": [
+          "fec4bb52f8ae6d410e42aab8749dffe863eac134a22fc548f4d46867a031cfa8",
+          "6b38032558f5c36a18c0582ee6550bc0b0c415613d0069637024caab6086cb10"
+        ],
+        "keywordMatched": true,
+        "hitCount": 2,
+        "sampleLinks": [
+          {
+            "url": "https://github.com/qa/repo/releases/v1",
+            "matchedKeywords": [
+              "public"
+            ]
+          },
+          {
+            "url": "https://github.com/qa/repo/actions/runs/1",
+            "matchedKeywords": [
+              "workflow"
+            ]
+          }
+        ],
+        "explainability": [
+          {
+            "url": "https://github.com/qa/repo/releases/v1",
+            "source": "github-api",
+            "matchedKeywords": [
+              "public"
+            ],
+            "snippet": "Release v1 public release QA v1"
+          },
+          {
+            "url": "https://github.com/qa/repo/actions/runs/1",
+            "source": "github-actions",
+            "matchedKeywords": [
+              "workflow"
+            ],
+            "snippet": "CI: success Workflow \"CI\" run #1 — success (main)"
+          }
+        ],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 46,
+          "rationale": "Text evidence requires human review. Some semantic evidence matched with 44% semantic coverage.",
+          "citedUrls": [
+            "https://github.com/qa/repo/releases/v1",
+            "https://github.com/qa/repo/actions/runs/1"
+          ],
+          "keywordCoverage": 50,
+          "semanticCoverage": 44,
+          "sourceDiversity": 2,
+          "candidateVerdict": "partially_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A5",
+      "text": "Verification output includes evidence links",
+      "source": null,
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "evidence",
+        "link",
+        "report",
+        "verification"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. No sufficient evidence matched this rule.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A6",
+      "text": "At least one completed workflow succeeded",
+      "source": "github-actions",
+      "required": true,
+      "condition": {
+        "type": "ci.success"
+      },
+      "keywords": [],
+      "result": {
+        "evidenceIds": [
+          "6b38032558f5c36a18c0582ee6550bc0b0c415613d0069637024caab6086cb10"
+        ],
+        "consideredEvidenceIds": [
+          "6b38032558f5c36a18c0582ee6550bc0b0c415613d0069637024caab6086cb10"
+        ],
+        "verification": "structured",
+        "keywordMatched": false,
+        "hitCount": 1,
+        "sampleLinks": [
+          {
+            "url": "https://github.com/qa/repo/actions/runs/1",
+            "matchedKeywords": []
+          }
+        ],
+        "explainability": [
+          {
+            "url": "https://github.com/qa/repo/actions/runs/1",
+            "source": "github-actions",
+            "matchedKeywords": [],
+            "snippet": "CI: success Workflow \"CI\" run #1 — success (main)"
+          }
+        ],
+        "semantic": {
+          "verdict": "met",
+          "method": "structured",
+          "confidence": 100,
+          "rationale": "Verified structured evidence satisfies the condition.",
+          "citedUrls": [
+            "https://github.com/qa/repo/actions/runs/1"
+          ],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 1
+        },
+        "passed": true,
+        "matched": true
+      }
+    },
+    {
+      "id": "GCC-A7",
+      "text": "Project has community engagement",
+      "source": "github-community",
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "contributor",
+        "stars",
+        "forks",
+        "community"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. The evidence source was unavailable or incomplete.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A8",
+      "text": "Package is published to registry",
+      "source": "npm-registry",
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "npm",
+        "package",
+        "publish",
+        "registry"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. The evidence source was unavailable or incomplete.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A9",
+      "text": "External links in docs are reachable",
+      "source": "url-checker",
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "url",
+        "link",
+        "reachable"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. The evidence source was unavailable or incomplete.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    },
+    {
+      "id": "GCC-A10",
+      "text": "Project has active community discussions",
+      "source": "github-discussions",
+      "required": false,
+      "condition": null,
+      "keywords": [
+        "discussion",
+        "community",
+        "answered",
+        "participant",
+        "comment"
+      ],
+      "result": {
+        "evidenceIds": [],
+        "keywordMatched": false,
+        "hitCount": 0,
+        "sampleLinks": [],
+        "explainability": [],
+        "semantic": {
+          "verdict": "inconclusive",
+          "confidence": 0,
+          "rationale": "Text evidence requires human review. The evidence source was unavailable or incomplete.",
+          "citedUrls": [],
+          "keywordCoverage": 0,
+          "semanticCoverage": 0,
+          "sourceDiversity": 0,
+          "candidateVerdict": "not_met"
+        },
+        "passed": false,
+        "matched": false
+      }
+    }
+  ],
+  "providerErrors": [],
+  "providerMeta": {
+    "github-api": {
+      "pageSizeDefault": 100,
+      "pageSizeReleases": 30,
+      "maxPages": 10,
+      "pagination": {
+        "commits": {
+          "pages": 1,
+          "maxPages": 10,
+          "fetched": 0,
+          "truncated": false
+        },
+        "pulls": {
+          "pages": 1,
+          "maxPages": 10,
+          "fetched": 1,
+          "truncated": false
+        },
+        "issues": {
+          "pages": 1,
+          "maxPages": 10,
+          "fetched": 0,
+          "truncated": false
+        },
+        "releases": {
+          "pages": 1,
+          "maxPages": 10,
+          "fetched": 1,
+          "truncated": false
+        }
+      },
+      "attachmentIds": []
+    },
+    "github-actions": {
+      "totalRuns": 1,
+      "successCount": 1,
+      "failureCount": 0,
+      "successRate": 100,
+      "pagination": {
+        "runs": {
+          "pages": 1,
+          "maxPages": 10,
+          "fetched": 1,
+          "truncated": false,
+          "total": 1
+        }
+      },
+      "attachmentIds": []
+    }
+  },
+  "communityHealth": {},
+  "runId": "e6168f32-0ab0-4dae-bcec-7281990e891f",
+  "until": null,
+  "replayOf": null,
+  "attachments": [],
+  "attachmentWarnings": [],
+  "scoringVersion": "activity60-rules40-bonus20-v1",
+  "config": {
+    "repo": "qa/repo",
+    "milestone": "Deliver QA",
+    "phase": null,
+    "since": "2026-10-01T00:00:00.000Z",
+    "until": null,
+    "profile": "gcc-allocation",
+    "providers": [
+      "github-api",
+      "github-actions"
+    ],
+    "semanticMode": "heuristic",
+    "llmModel": null,
+    "dependencyPolicy": "warn",
+    "sourceOptionsHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  "configHash": "0034bbb7733c0b8c25037ce8b9c42665dfa0bfc20ae147e3b0542e7d28f835b6",
+  "rulesHash": "8c5a661e759894b50ce48a52b55a80dde89f2917be3f1a02e223979b235012b1",
+  "evidenceBundle": {
+    "version": 1,
+    "runId": "e6168f32-0ab0-4dae-bcec-7281990e891f",
+    "startedAt": "2026-12-15T00:50:35.790Z",
+    "completedAt": "2026-12-15T00:50:35.802Z",
+    "items": [
+      {
+        "id": "acc1d6803e5eec0b46de61f3c34442bd784dd53dea47e1d2e902043f0d167d3d",
+        "sha256": "acc1d6803e5eec0b46de61f3c34442bd784dd53dea47e1d2e902043f0d167d3d",
+        "observedAt": "2026-12-15T00:50:35.802Z",
+        "source": "github-api",
+        "type": "pull",
+        "url": "https://github.com/qa/repo/pull/1",
+        "title": "Ship QA",
+        "body": "QA PR body",
+        "eventAt": "2026-10-15T00:00:00.000Z",
+        "metadata": {
+          "eventAt": "2026-10-15T00:00:00.000Z",
+          "updatedAt": "2026-10-15T00:00:00.000Z",
+          "mergedAt": "2026-10-15T00:00:00.000Z",
+          "merged": true,
+          "draft": false,
+          "state": "closed"
+        }
+      },
+      {
+        "id": "fec4bb52f8ae6d410e42aab8749dffe863eac134a22fc548f4d46867a031cfa8",
+        "sha256": "fec4bb52f8ae6d410e42aab8749dffe863eac134a22fc548f4d46867a031cfa8",
+        "observedAt": "2026-12-15T00:50:35.802Z",
+        "source": "github-api",
+        "type": "release",
+        "url": "https://github.com/qa/repo/releases/v1",
+        "title": "Release v1",
+        "body": "public release QA v1",
+        "eventAt": "2026-10-15T00:00:00.000Z",
+        "metadata": {
+          "eventAt": "2026-10-15T00:00:00.000Z",
+          "publishedAt": "2026-10-15T00:00:00.000Z",
+          "createdAt": "2026-10-15T00:00:00.000Z",
+          "published": true,
+          "draft": false,
+          "prerelease": false,
+          "tag": "v1"
+        }
+      },
+      {
+        "id": "6b38032558f5c36a18c0582ee6550bc0b0c415613d0069637024caab6086cb10",
+        "sha256": "6b38032558f5c36a18c0582ee6550bc0b0c415613d0069637024caab6086cb10",
+        "observedAt": "2026-12-15T00:50:35.802Z",
+        "source": "github-actions",
+        "type": "ci_run",
+        "url": "https://github.com/qa/repo/actions/runs/1",
+        "title": "CI: success",
+        "body": "Workflow \"CI\" run #1 — success (main)",
+        "eventAt": "2026-10-15T00:00:00.000Z",
+        "metadata": {
+          "eventAt": "2026-10-15T00:00:00.000Z",
+          "status": "success",
+          "createdAt": "2026-10-15T00:00:00.000Z",
+          "branch": "main",
+          "runNumber": 1
+        }
+      }
+    ],
+    "counts": {
+      "github-api": {
+        "commits": 0,
+        "pulls": 1,
+        "issues": 0,
+        "releases": 1
+      },
+      "github-actions": {
+        "ci_runs": 1
+      }
+    },
+    "links": {
+      "github-api": {
+        "commits": [],
+        "pulls": [
+          "https://github.com/qa/repo/pull/1"
+        ],
+        "issues": [],
+        "releases": [
+          "https://github.com/qa/repo/releases/v1"
+        ]
+      },
+      "github-actions": {
+        "ci_runs": [
+          "https://github.com/qa/repo/actions/runs/1"
+        ]
+      }
+    },
+    "providerMeta": {
+      "github-api": {
+        "pageSizeDefault": 100,
+        "pageSizeReleases": 30,
+        "maxPages": 10,
+        "pagination": {
+          "commits": {
+            "pages": 1,
+            "maxPages": 10,
+            "fetched": 0,
+            "truncated": false
+          },
+          "pulls": {
+            "pages": 1,
+            "maxPages": 10,
+            "fetched": 1,
+            "truncated": false
+          },
+          "issues": {
+            "pages": 1,
+            "maxPages": 10,
+            "fetched": 0,
+            "truncated": false
+          },
+          "releases": {
+            "pages": 1,
+            "maxPages": 10,
+            "fetched": 1,
+            "truncated": false
+          }
+        },
+        "attachmentIds": []
+      },
+      "github-actions": {
+        "totalRuns": 1,
+        "successCount": 1,
+        "failureCount": 0,
+        "successRate": 100,
+        "pagination": {
+          "runs": {
+            "pages": 1,
+            "maxPages": 10,
+            "fetched": 1,
+            "truncated": false,
+            "total": 1
+          }
+        },
+        "attachmentIds": []
+      }
+    },
+    "statuses": {
+      "github-api": "complete",
+      "github-actions": "complete"
+    },
+    "timings": {
+      "github-api": {
+        "startedAt": "2026-12-15T00:50:35.798Z",
+        "completedAt": "2026-12-15T00:50:35.802Z"
+      },
+      "github-actions": {
+        "startedAt": "2026-12-15T00:50:35.801Z",
+        "completedAt": "2026-12-15T00:50:35.802Z"
+      }
+    },
+    "errors": []
+  },
+  "evidenceHash": "a2cd7baebfc801c579371f9b0c8fbb7d0dd0681b4d8f1fab5284347401da1178",
+  "reportHash": "6ce8a11529b8bb0e5d9cf720bc84c1e07a69f1b1e5f1ef3b0a5b0745c46b80bd"
+}

@@ -11,6 +11,8 @@
     "src",
     "profiles",
     "templates",
+    "docs/examples/gcc-report.json",
+    "docs/examples/gcc-report.md",
     "LICENSE",
     "README.md",
     "README.zh-CN.quick.md",
