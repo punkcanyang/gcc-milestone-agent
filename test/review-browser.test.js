@@ -66,3 +66,15 @@ test('Twitter evidence and keyword hits are independent of screenshot paths', as
     assert.deepEqual(payload.providerMeta['twitter-browser'].attachmentIds, [first.payload.attachments[0].id]);
   }
 });
+
+test('keyword snippets keep both UTF-16 boundaries intact for desktop readers', async t => {
+  const text = '😄' + 'a'.repeat(39) + 'privatefolder' + 'a'.repeat(119) + '😄' + 'b'.repeat(20);
+  await setup(t, text);
+  const article = await runMilestoneCheck({ ...base, providers: 'article-crawler', articleUrls: 'https://example.org/post' });
+  const copy = await replayReport({ replay: article.jsonReportPath });
+  for (const { payload } of [article, copy]) {
+    const snippet = payload.rules[0].result.explainability[0].snippet;
+    assert.match(snippet, /privatefolder/);
+    assert.equal(Buffer.from(snippet).toString('utf8'), snippet);
+  }
+});

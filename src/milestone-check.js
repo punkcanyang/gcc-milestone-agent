@@ -20,8 +20,8 @@ import { renderHtmlReport } from './html-report.js';
 import { collectFromProviders, flattenCounts, flattenLinks } from './providers/index.js';
 import { PROVIDER_SOURCES, isIsoDate } from './providers/types.js';
 import { buildCommunityHealth, computeTrend, formatCommunityHealthMarkdown } from './community-health.js';
-import { saveSnapshot, loadPreviousSnapshot } from './snapshot-store.js';
-import { loadPhaseTimelineData } from './phase-reports.js';
+import { saveSnapshot, loadPreviousSnapshot, snapshotPath } from './snapshot-store.js';
+import { loadPhaseTimelineData, protectPhaseHistory } from './phase-reports.js';
 
 // --- 評分權重常數 ---
 // WHY: 各類型證據對 milestone 完成度的貢獻不同
@@ -600,6 +600,14 @@ async function evaluateRun({ options, runId, evidence, config, rules, images, or
     await fs.writeFile(file, data, { encoding: 'utf8', flag: original || exclusive ? 'wx' : 'w' });
   };
   const serialized = JSON.stringify(payload, null, 2);
+  if (!original) {
+    // 自訂目的地可能就是最近一次正式驗證的 JSON（含不同副檔名的連結）。
+    // 即使本次後續輸出失敗，也不能讓前一期的失敗紀錄消失。
+    const snapshot = collection.status === 'complete' && snapshotPath(repo);
+    for (const file of [reportPath, htmlReportPath, jsonReportPath, snapshot].filter(Boolean)) {
+      await protectPhaseHistory(file);
+    }
+  }
   await write(reportPath, report);
   if (htmlReportPath) await write(htmlReportPath, renderHtmlReport(payload));
   if (jsonReportPath !== archive) await write(jsonReportPath, serialized, automaticArchive);

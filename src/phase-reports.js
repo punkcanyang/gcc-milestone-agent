@@ -102,6 +102,27 @@ async function readReportCandidate(file) {
   };
 }
 
+export async function protectPhaseHistory(file) {
+  let previous;
+  try {
+    const stat = await fs.stat(file);
+    if (!stat.isFile()) return;
+    if (path.extname(file).toLowerCase() !== '.json' && stat.nlink === 1 && !(await fs.lstat(file)).isSymbolicLink()) return;
+    previous = JSON.parse(await fs.readFile(file, 'utf8'));
+    // 可重複更新自訂匯出檔。硬連結可能同時指向正式檔，必須保護。
+    if (typeof previous?.phaseArchive === 'string' && stat.nlink === 1) {
+      const name = path.basename(await fs.realpath(file));
+      if (name.toLowerCase() !== previous.phaseArchive.toLowerCase()) return;
+    }
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return;
+    throw error;
+  }
+  if (previous?.phase?.id && previous.repo && previous.generatedAt && previous.replayOf == null) {
+    throw new Error('Cannot overwrite a phase report: ' + file);
+  }
+}
+
 function isOfficialReport(payload, name) {
   return payload?.replayOf == null && (payload?.phaseArchive == null || payload.phaseArchive === name);
 }

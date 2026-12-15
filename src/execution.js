@@ -22,13 +22,15 @@ export function orderedPhases(milestones) {
 
 // 檔案還沒建立時，以最近存在的父目錄和剩餘路徑辨識目標。
 // 使用裝置與 inode 也能辨識符號連結與同一檔案的硬連結。
-async function outputIdentity(file) {
+async function outputIdentity(file, directory) {
   let current = path.resolve(file);
   const suffix = [];
   while (true) {
     try {
       const stat = await fs.stat(current, { bigint: true });
-      if (!suffix.length && stat.isDirectory()) throw new Error(`Output path collision: ${file} is a directory`);
+      if (!suffix.length && stat.isDirectory() !== directory) {
+        throw new Error(`Output path collision: ${file} must be a ${directory ? 'directory' : 'file'}`);
+      }
       const { dev, ino } = stat;
       let name = suffix.join('/');
       if (process.platform === 'darwin' || process.platform === 'win32') name = name.normalize('NFC').toLowerCase();
@@ -56,11 +58,13 @@ export async function assertDistinctOutputs(groups) {
       targets.snapshot = snapshotPath(group.repo);
       reservedSnapshots.add(group.repo);
     }
+    if (group.automaticDir) targets.automaticDir = group.automaticDir;
     for (const [key, file] of Object.entries(targets)) {
       if (!file || (key === 'phaseJsonOut' && file === group.jsonOut)) continue;
-      const identity = await outputIdentity(file);
+      const directory = key === 'automaticDir';
+      const identity = await outputIdentity(file, directory);
       const label = `${group.repo || 'dashboard'} (#${index + 1}) ${key}`;
-      const conflict = files.get(identity) || directories.get(identity);
+      const conflict = files.get(identity) || (!directory && directories.get(identity));
       if (conflict) throw new Error(`Output path collision: ${conflict} and ${label} target ${file}. Use distinct paths or automatic output names.`);
       // identity 是最近存在的 inode 加上尚未建立的路徑，以 / 分隔。
       const parts = identity.split('/');
@@ -69,7 +73,7 @@ export async function assertDistinctOutputs(groups) {
         if (files.has(parent)) throw new Error(`Output path collision: ${files.get(parent)} is a parent of ${label} (${file})`);
         directories.set(parent, label);
       }
-      files.set(identity, label);
+      (directory ? directories : files).set(identity, label);
     }
   }
 }
@@ -79,6 +83,7 @@ export async function prepareExecution(overrides, config = {}, { cwd = process.c
   const options = resolveOptions(overrides, config);
   // 只允許分期路徑解析器指定歷史報告副本。
   delete options.phaseJsonOut;
+  delete options.automaticDir;
   if (!options.repo) throw new Error('--repo is required');
   if (!options.milestone) throw new Error('--milestone is required');
   if (profilesDir && options.profile && options.profile !== 'gcc-allocation' && !options.rulesFile) {

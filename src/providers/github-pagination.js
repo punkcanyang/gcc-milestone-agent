@@ -4,7 +4,7 @@
  * 系統位置：GitHub providers → 本模組 → types.js。
  */
 import assert from 'node:assert';
-import { githubFetchWithHeaders } from './types.js';
+import { githubFetchWithHeaders, isIsoDate, isIsoTimestamp } from './types.js';
 
 export const MAX_PAGES = 10;
 
@@ -30,12 +30,14 @@ export async function collectPages(initial, fetchPage, {
         assert(Array.isArray(page.data), `Expected array from ${resourceName} API page`);
         // 分頁網址不同仍可能重複同一筆資料。各端點有獨立的識別碼集合。
         for (const row of page.data) {
-            const id = row.id ?? row.sha ?? row.login ?? row.url ?? row.html_url;
-            if (id != null && seen.has(id)) {
+            const keys = ['id', 'sha', 'login', 'url', 'html_url']
+                .filter(field => row[field] != null && row[field] !== '')
+                .map(field => field + ':' + (field === 'login' ? row.login.toLowerCase() : row[field]));
+            if (keys.some(key => seen.has(key))) {
                 info.duplicates = (info.duplicates || 0) + 1;
                 continue;
             }
-            if (id != null) seen.add(id);
+            for (const key of keys) seen.add(key);
             data.push(row);
         }
         info.fetched += page.data.length;
@@ -49,7 +51,8 @@ export async function collectPages(initial, fetchPage, {
         if (info.stopReason) break;
 
         cursor = page.next;
-        if (cursor && sinceIso && updatedAt && page.data.length && Date.parse(updatedAt(page.data.at(-1))) < Date.parse(sinceIso)) {
+        const lastUpdate = cursor && sinceIso && updatedAt && page.data.length ? updatedAt(page.data.at(-1)) : null;
+        if (isIsoTimestamp(lastUpdate) && Date.parse(lastUpdate) < Date.parse(sinceIso)) {
             info.stoppedAtSince = true;
             break;
         }
@@ -81,7 +84,7 @@ export function selectEvents(page, inWindow, eventTime) {
     return page.data.filter(item => {
         const date = eventTime(item);
         if (inWindow(date)) return true;
-        if (!Number.isFinite(Date.parse(date))) page.info.invalidTimes = (page.info.invalidTimes || 0) + 1;
+        if (!isIsoDate(date)) page.info.invalidTimes = (page.info.invalidTimes || 0) + 1;
         return false;
     });
 }

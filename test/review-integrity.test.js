@@ -94,7 +94,7 @@ test('CI rejects excess rows and inconsistent totals, but allows legitimate time
   const changed = await collectPages(1, async i => ({ total: i === 1 ? 2 : 1, data: [{ id: i }], next: i === 1 ? 2 : null }), { resourceName: 'runs' });
   assert.equal(changed.info.truncated, true);
   const early = await collectPages(1, async () => ({ total: 20, data: [{ id: 1 }], next: 2 }),
-    { resourceName: 'discussions', sinceIso: '2026-02-01', updatedAt: () => '2026-01-01' });
+    { resourceName: 'discussions', sinceIso: '2026-02-01', updatedAt: () => '2026-01-01T00:00:00Z' });
   assert.equal(early.info.truncated, false);
   assert.equal(early.info.stoppedAtSince, true);
 });
@@ -145,7 +145,11 @@ test('batch reserves snapshot and parent paths before any request or output', as
     [{ out: 'result' }, { jsonOut: 'result/two.json' }],
     [{ jsonOut: 'result/one.json' }, { out: 'result' }],
     [{ out: 'reports/index.html/one.md' }, {}],
-    [{ out: 'reports' }, {}]
+    [{ out: 'reports' }, {}],
+    [{ out: 'result' }, { reportsDir: 'result' }],
+    [{ reportsDir: 'result' }, { out: 'result' }],
+    [{ reportsDir: 'reports/index.html' }, {}],
+    [{}, { reportsDir: '.gcc-milestone/snapshots/qa_one.json' }]
   ]) {
     const cwd = await temp();
     await fs.writeFile(path.join(cwd, 'batch.yml'), JSON.stringify({
@@ -166,15 +170,62 @@ test('a later update cannot turn an unknown merge into a definite rejection or p
   const options = { repo, milestone: 'Merged', rulesFile: 'pull.yml', since: '2026-03-01', until: '2026-03-02' };
   const pull = { state: 'closed', updated_at: '2026-03-04T01:00:00Z' };
   t.mock.method(globalThis, 'fetch', async url => Response.json(url.includes('/pulls?') ? [pull] : []));
-  for (const value of [undefined, 'invalid', '2026-02-29T10:00:00Z', '2026-03-01T24:00:00Z']) {
+  for (const value of [undefined, 'invalid', '2026-03-02', '2026-02-29T10:00:00Z', '2026-03-01T24:00:00Z', '2026-03-02T00:00:00.0001Z']) {
     pull.merged_at = value;
     const result = await runMilestoneCheck(options);
     assert.equal(result.payload.status, 'inconclusive', String(value));
     assert.equal(result.exitCode, 2);
     await missing('.gcc-milestone/snapshots/qa_repo.json');
   }
+  pull.merged_at = 'invalid';
+  for (const updated of ['2026-02-29T12:00:00Z', '2026-03-01']) {
+    pull.updated_at = updated;
+    const invalid = await runMilestoneCheck({ ...options, since: '2026-03-01T15:00:00Z' });
+    assert.equal(invalid.payload.status, 'inconclusive');
+    await missing('.gcc-milestone/snapshots/qa_repo.json');
+  }
+  pull.updated_at = '2026-03-04T01:00:00Z';
   pull.merged_at = null;
   assert.equal((await runMilestoneCheck(options)).payload.status, 'not_met');
   pull.merged_at = '2026-03-01T10:00:00Z';
   assert.equal((await runMilestoneCheck(options)).payload.status, 'met');
+});
+
+test('contributors are still recognized if the second page omits the numeric ID', async () => {
+  const { data, info } = await collectPages(1, async page => page === 1
+    ? { data: [{ id: 1, login: 'Demo' }], next: 2 }
+    : { data: [{ login: 'demo' }] }, { resourceName: 'contributors' });
+  assert.equal(data.length, 1);
+  assert.equal(info.duplicates, 1);
+  assert.equal(info.truncated, true);
+});
+
+test('custom outputs cannot replace the latest failed phase and expose an older pass', async () => {
+  const cwd = await temp();
+  await fs.writeFile(path.join(cwd, 'rules.yml'), release);
+  await fs.writeFile(path.join(cwd, '.gcc-milestone.yaml'), base +
+    'dependencyPolicy: require-met\nmilestones: [{id: M1}, {id: M2, dependsOn: [M1]}]');
+  const phase = ['--phase', 'M1'];
+  assert.match(cli(cwd, phase).stdout, /\[met\]/);
+  assert.match(cli(cwd, [...phase, '--until', '2026-09-30']).stdout, /\[not_met\]/);
+  const folder = path.join(cwd, 'reports');
+  const files = (await fs.readdir(folder)).filter(name => name.endsWith('.json'));
+  const records = await Promise.all(files.map(file => fs.readFile(path.join(folder, file), 'utf8')));
+  const latest = records.find(text => JSON.parse(text).status === 'not_met');
+  const target = path.join(folder, JSON.parse(latest).phaseArchive);
+  for (const flag of ['--json-out', '--html-out', '--out']) {
+    const overwrite = cli(cwd, [...phase, flag, target]);
+    assert.equal(overwrite.status, 1);
+    assert.match(overwrite.stderr, /Cannot overwrite a phase report/);
+    assert.equal(await fs.readFile(target, 'utf8'), latest);
+  }
+  const snapshot = path.join(cwd, '.gcc-milestone/snapshots/qa_repo.json');
+  await fs.rename(snapshot, snapshot + '.old');
+  await fs.link(target, snapshot);
+  assert.match(cli(cwd, []).stderr, /Cannot overwrite a phase report/);
+  await fs.link(target, path.join(folder, 'index.html'));
+  await fs.writeFile(path.join(cwd, 'batch.yml'), 'projects: [{repo: qa/other}]');
+  assert.match(cli(cwd, ['--batch', 'batch.yml']).stderr, /Cannot overwrite a phase report/);
+  assert.equal(await fs.readFile(target, 'utf8'), latest);
+  assert.match(cli(cwd, ['--phase', 'M2']).stderr, /Phase M2 blocked.*not_met/);
 });

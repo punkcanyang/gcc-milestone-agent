@@ -11,9 +11,14 @@
 // 日期與事件使用相同的 ISO 格式。Date.parse 會把 2 月 30 日偷偷轉成 3 月。
 export function isIsoDate(value) {
     if (typeof value !== 'string') return false;
-    const match = /^(\d{4}-\d\d-\d\d)(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/i.exec(value);
+    const match = /^(\d{4}-\d\d-\d\d)(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d))?$/i.exec(value);
     return Boolean(match && Number.isFinite(Date.parse(value)) &&
         new Date(match[1]).toISOString().slice(0, 10) === match[1]);
+}
+
+// 合併與分頁排序需有時刻，避免用當日零點猜測事件是否落在區間內。
+export function isIsoTimestamp(value) {
+    return isIsoDate(value) && value.length > 10;
 }
 
 // --- 合法的 evidence type 列舉 ---
@@ -155,7 +160,7 @@ export function makeTimeFilter(sinceIso, untilIso) {
     const end = untilIso ? Date.parse(untilIso) : Infinity;
     if (!(start <= end)) throw new Error('Invalid time range: since must be on or before until');
     return (dateText) => {
-        const timestamp = Date.parse(dateText);
+        const timestamp = isIsoDate(dateText) ? Date.parse(dateText) : NaN;
         return timestamp >= start && timestamp <= end;
     };
 }

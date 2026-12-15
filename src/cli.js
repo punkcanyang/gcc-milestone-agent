@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { assertDistinctOutputs, executeSingle, executePipeline } from './execution.js';
+import { protectPhaseHistory } from './phase-reports.js';
 import { closeBrowser } from './providers/browser-runner.js';
 import { loadConfig, mergeOptions, parseConfigYaml } from './config-loader.js';
 import { renderBatchDashboardHtml } from './html-report.js';
@@ -102,10 +103,12 @@ program
 
         // 分期不可改寫輸出設定。整批先比對最終指定的路徑，避免先寫完才發現覆寫。
         const outputs = jobs.map(({ projOptions, projConfig }) => {
-          const { repo, out, jsonOut, htmlOut } = mergeOptions(projOptions, projConfig);
-          return { repo, out, jsonOut, htmlOut };
+          const { repo, out, jsonOut, htmlOut, phase, reportsDir } = mergeOptions(projOptions, projConfig);
+          const automaticDir = phase || !out || !jsonOut || !htmlOut ? reportsDir || defaultReportsDir : null;
+          return { repo, out, jsonOut, htmlOut, automaticDir };
         });
         await assertDistinctOutputs([...outputs, { htmlOut: indexHtmlPath }]);
+        await protectPhaseHistory(indexHtmlPath);
         for (const { proj, projOptions, projConfig } of jobs) {
           console.log(`\n========================================`);
           console.log(`[milestone-agent] Evaluating batch project: ${proj.repo}`);

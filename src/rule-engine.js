@@ -102,6 +102,11 @@ function evidenceText(item) {
   return `${item.title || ''} ${item.body || ''}`.toLowerCase();
 }
 
+// 以 UTF-16 索引定位關鍵字時，摘要的兩側都可能切開代理對。
+function snippetSlice(text, start, end) {
+  return text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+}
+
 function buildExplainabilitySnippet(item, matchedKeywords) {
   const normalized = `${item.title || ''} ${item.body || ''}`.replace(/\s+/g, ' ').trim();
   if (!normalized) return '';
@@ -110,7 +115,7 @@ function buildExplainabilitySnippet(item, matchedKeywords) {
   const anchor = matchedKeywords.find((kw) => normalizedLower.includes(kw));
   if (!anchor) {
     return normalized.length > EXPLAIN_SNIPPET_MAX
-      ? `${normalized.slice(0, EXPLAIN_SNIPPET_MAX)}...`
+      ? `${snippetSlice(normalized, 0, EXPLAIN_SNIPPET_MAX)}...`
       : normalized;
   }
 
@@ -119,7 +124,7 @@ function buildExplainabilitySnippet(item, matchedKeywords) {
   const end = Math.min(normalized.length, anchorIdx + anchor.length + EXPLAIN_CONTEXT_AFTER);
   const prefix = start > 0 ? '...' : '';
   const suffix = end < normalized.length ? '...' : '';
-  return `${prefix}${normalized.slice(start, end).trim()}${suffix}`;
+  return `${prefix}${snippetSlice(normalized, start, end).trim()}${suffix}`;
 }
 
 function isRulePassed(result) {

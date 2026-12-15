@@ -147,3 +147,9 @@ test('evaluateMilestoneRules includes explainability snippets for matched eviden
   assert.ok(explainability[0].snippet.toLowerCase().includes('submission template'));
   assert.ok(explainability[0].matchedKeywords.includes('submission'));
 });
+
+test('structured snippets truncate at complete Unicode characters without a keyword anchor', () => {
+  const snippet = n => _internal.buildExplainabilitySnippet({ title: 'a'.repeat(n) + '😄xyz' }, []);
+  assert.equal(snippet(179), 'a'.repeat(179) + '...');
+  assert.equal(snippet(178), 'a'.repeat(178) + '😄...');
+});
